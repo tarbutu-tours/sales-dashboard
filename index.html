@@ -1595,12 +1595,17 @@ function App() {
         };
       });
 
-      const products = (Array.isArray(rawProducts)?rawProducts:[]).map(p=>({
-        id: Number(p.id)||0, name: p.name||"",
-        [F_FREE]: Number(p.free)||0, [F_USED]: Number(p.used)||0,
-        [F_TOTAL]: Number(p.total)||0, [F_DEPARTURE]: String(p.departure_date||""),
-        quantity_available: Number(p.free)||0, quantity_used: Number(p.used)||0
-      }));
+      // אם בפייפדרייב "פנויים" ו"תפוסים" שניהם 0 אבל יש סה"כ חדרים – עדיין לא נמכר כלום, כל החדרים פנויים
+      const products = (Array.isArray(rawProducts)?rawProducts:[]).map(p=>{
+        const fr=Number(p.free)||0, us=Number(p.used)||0, tot=Number(p.total)||0;
+        const free = (fr===0 && us===0 && tot>0) ? tot : fr;
+        return {
+          id: Number(p.id)||0, name: p.name||"",
+          [F_FREE]: free, [F_USED]: us,
+          [F_TOTAL]: tot, [F_DEPARTURE]: String(p.departure_date||""),
+          quantity_available: free, quantity_used: us
+        };
+      });
 
       const acOK = calls.length > 0;
       setData({open,won,pVal,sm,um,calls,acOK,products});
