@@ -511,6 +511,14 @@ function AdsTab({won, fromStr, toStr, label}) {
   </div>;
 }
 
+function ColSelect({value, onChange, options, style}) {
+  return <select value={value} onChange={e=>onChange(e.target.value)} style={style}>
+    <option value="">הכל</option>
+    {options.map(o=><option key={o.value} value={o.value}>{o.label}</option>)}
+  </select>;
+}
+const uniqOpts = arr => [...new Set(arr.filter(x=>x&&x!=="–"))].sort((a,b)=>String(a).localeCompare(String(b),"he")).map(x=>({value:x,label:x}));
+
 function LeadsTable({open, sm, um, filterAgent, filterStage}) {
   const [colTitle, setColTitle] = useState("");
   const [colSource, setColSource] = useState("");
@@ -518,18 +526,38 @@ function LeadsTable({open, sm, um, filterAgent, filterStage}) {
   const [colStage, setColStage] = useState("");
   const [colAgent, setColAgent] = useState("");
   const [colStatus, setColStatus] = useState("all");
+  const [colValue, setColValue] = useState("");
+  const [colDays, setColDays] = useState("");
 
   const colInputStyle={width:"100%",background:"rgba(0,0,0,.2)",border:"1px solid "+T.border,color:"#F0F4F8",fontSize:10,padding:"3px 6px",borderRadius:4,direction:"rtl"};
 
-  const rows = open
+  const base = open
     .filter(d=>filterAgent==="all"||(String(d.user_id?.id||d.user_id))===filterAgent)
     .filter(d=>filterStage==="all"||String(d.stage_id)===filterStage)
     .map(d=>({...d,_d:daysIn(d),_tripCode:d[F_TOUR_CODE]||"",_source:SOURCE_OPTIONS[String(d[F_SOURCE])]||d[F_SOURCE]||"–",_agent:(um[d.user_id?.id||d.user_id]||"–").split(" ")[0]}))
-    .filter(d=>!colTitle||d.title?.toLowerCase().includes(colTitle.toLowerCase()))
-    .filter(d=>!colSource||d._source?.toLowerCase().includes(colSource.toLowerCase()))
-    .filter(d=>!colTrip||d._tripCode?.toLowerCase().includes(colTrip.toLowerCase()))
-    .filter(d=>!colStage||(sm[d.stage_id]||"").toLowerCase().includes(colStage.toLowerCase()))
-    .filter(d=>!colAgent||d._agent?.toLowerCase().includes(colAgent.toLowerCase()))
+  ;
+  const usdOf = d => (Number(d.value)||0)/ILS_TO_USD;
+  const VALUE_RANGES = [
+    {value:"zero",label:"ללא ערך ($0)",test:d=>usdOf(d)<=0},
+    {value:"lt1k",label:"עד $1K",test:d=>usdOf(d)>0&&usdOf(d)<1000},
+    {value:"1to5k",label:"$1K – $5K",test:d=>usdOf(d)>=1000&&usdOf(d)<5000},
+    {value:"gt5k",label:"מעל $5K",test:d=>usdOf(d)>=5000}
+  ];
+  const DAYS_RANGES = [
+    {value:"0-7",label:"0–7 ימים",test:d=>d._d<=7},
+    {value:"8-14",label:"8–14 ימים",test:d=>d._d>7&&d._d<=14},
+    {value:"15-30",label:"15–30 ימים",test:d=>d._d>14&&d._d<=30},
+    {value:"31-90",label:"31–90 ימים",test:d=>d._d>30&&d._d<=90},
+    {value:"90+",label:"מעל 90 ימים",test:d=>d._d>90}
+  ];
+  const rows = base
+    .filter(d=>!colTitle||d.title===colTitle)
+    .filter(d=>!colSource||d._source===colSource)
+    .filter(d=>!colTrip||d._tripCode===colTrip)
+    .filter(d=>!colStage||(sm[d.stage_id]||"")===colStage)
+    .filter(d=>!colValue||VALUE_RANGES.find(r=>r.value===colValue).test(d))
+    .filter(d=>!colDays||DAYS_RANGES.find(r=>r.value===colDays).test(d))
+    .filter(d=>!colAgent||d._agent===colAgent)
     .filter(d=>{
       if(colStatus==="all") return true;
       if(colStatus==="stuck") return d._d>14;
@@ -549,13 +577,13 @@ function LeadsTable({open, sm, um, filterAgent, filterStage}) {
           <th key={h} style={{color:T.muted,fontWeight:500,textAlign:"right",padding:"4px 6px 6px",borderBottom:"none",fontSize:10,textTransform:"uppercase"}}>{h}</th>
         )}</tr>
         <tr>
-          <th style={{padding:"0 6px 8px",borderBottom:"1px solid "+T.border}}><input value={colTitle} onChange={e=>setColTitle(e.target.value)} placeholder="סנן..." style={colInputStyle}/></th>
-          <th style={{padding:"0 6px 8px",borderBottom:"1px solid "+T.border}}><input value={colSource} onChange={e=>setColSource(e.target.value)} placeholder="סנן..." style={colInputStyle}/></th>
-          <th style={{padding:"0 6px 8px",borderBottom:"1px solid "+T.border}}><input value={colTrip} onChange={e=>setColTrip(e.target.value)} placeholder="סנן..." style={colInputStyle}/></th>
-          <th style={{padding:"0 6px 8px",borderBottom:"1px solid "+T.border}}><input value={colStage} onChange={e=>setColStage(e.target.value)} placeholder="סנן..." style={colInputStyle}/></th>
-          <th style={{padding:"0 6px 8px",borderBottom:"1px solid "+T.border}}></th>
-          <th style={{padding:"0 6px 8px",borderBottom:"1px solid "+T.border}}></th>
-          <th style={{padding:"0 6px 8px",borderBottom:"1px solid "+T.border}}><input value={colAgent} onChange={e=>setColAgent(e.target.value)} placeholder="סנן..." style={colInputStyle}/></th>
+          <th style={{padding:"0 6px 8px",borderBottom:"1px solid "+T.border}}><ColSelect value={colTitle} onChange={setColTitle} options={uniqOpts(base.map(d=>d.title))} style={{...colInputStyle,cursor:"pointer"}}/></th>
+          <th style={{padding:"0 6px 8px",borderBottom:"1px solid "+T.border}}><ColSelect value={colSource} onChange={setColSource} options={uniqOpts(base.map(d=>d._source))} style={{...colInputStyle,cursor:"pointer"}}/></th>
+          <th style={{padding:"0 6px 8px",borderBottom:"1px solid "+T.border}}><ColSelect value={colTrip} onChange={setColTrip} options={uniqOpts(base.map(d=>d._tripCode))} style={{...colInputStyle,cursor:"pointer"}}/></th>
+          <th style={{padding:"0 6px 8px",borderBottom:"1px solid "+T.border}}><ColSelect value={colStage} onChange={setColStage} options={uniqOpts(base.map(d=>sm[d.stage_id]||""))} style={{...colInputStyle,cursor:"pointer"}}/></th>
+          <th style={{padding:"0 6px 8px",borderBottom:"1px solid "+T.border}}><ColSelect value={colValue} onChange={setColValue} options={VALUE_RANGES} style={{...colInputStyle,cursor:"pointer"}}/></th>
+          <th style={{padding:"0 6px 8px",borderBottom:"1px solid "+T.border}}><ColSelect value={colDays} onChange={setColDays} options={DAYS_RANGES} style={{...colInputStyle,cursor:"pointer"}}/></th>
+          <th style={{padding:"0 6px 8px",borderBottom:"1px solid "+T.border}}><ColSelect value={colAgent} onChange={setColAgent} options={uniqOpts(base.map(d=>d._agent))} style={{...colInputStyle,cursor:"pointer"}}/></th>
           <th style={{padding:"0 6px 8px",borderBottom:"1px solid "+T.border}}>
             <select value={colStatus} onChange={e=>setColStatus(e.target.value)} style={{...colInputStyle,cursor:"pointer"}}>
               <option value="all">הכל</option>
@@ -692,9 +720,9 @@ function ProductsTab({products, codeMap}) {
     const matchFree=!invFreeOnly||p.free>0;
     const matchCode=invTripCode==="all"||p.code===invTripCode;
     const matchRoom=invRoomType==="all"||p.roomType===invRoomType;
-    const matchColName=!colName||p.name.toLowerCase().includes(colName.toLowerCase());
-    const matchColCode=!colCode||p.code.toLowerCase().includes(colCode.toLowerCase());
-    const matchColRoom=!colRoom||p.roomType.toLowerCase().includes(colRoom.toLowerCase());
+    const matchColName=!colName||p.name===colName;
+    const matchColCode=!colCode||p.code===colCode;
+    const matchColRoom=!colRoom||p.roomType===colRoom;
     const matchColDateFrom=!colDateFrom||(p.departureDate&&p.departureDate>=colDateFrom);
     const matchColDateTo=!colDateTo||(p.departureDate&&p.departureDate<=colDateTo);
     return matchSearch&&matchFree&&matchCode&&matchRoom&&matchColName&&matchColCode&&matchColRoom&&matchColDateFrom&&matchColDateTo;
@@ -747,9 +775,9 @@ function ProductsTab({products, codeMap}) {
             <th key={h} style={{color:T.muted,fontWeight:500,textAlign:"right",padding:"6px 8px 4px",borderBottom:"1px solid "+T.border,fontSize:10,textTransform:"uppercase",whiteSpace:"nowrap"}}>{h}</th>
           )}</tr>
           <tr>
-            <th style={{padding:"0 8px 8px",borderBottom:"1px solid "+T.border}}><input value={colName} onChange={e=>setColName(e.target.value)} placeholder="סנן..." style={colInputStyle}/></th>
-            <th style={{padding:"0 8px 8px",borderBottom:"1px solid "+T.border}}><input value={colCode} onChange={e=>setColCode(e.target.value)} placeholder="סנן..." style={colInputStyle}/></th>
-            <th style={{padding:"0 8px 8px",borderBottom:"1px solid "+T.border}}><input value={colRoom} onChange={e=>setColRoom(e.target.value)} placeholder="סנן..." style={colInputStyle}/></th>
+            <th style={{padding:"0 8px 8px",borderBottom:"1px solid "+T.border}}><ColSelect value={colName} onChange={setColName} options={uniqOpts(parsed2026.map(p=>p.name))} style={{...colInputStyle,cursor:"pointer"}}/></th>
+            <th style={{padding:"0 8px 8px",borderBottom:"1px solid "+T.border}}><ColSelect value={colCode} onChange={setColCode} options={uniqOpts(parsed2026.map(p=>p.code))} style={{...colInputStyle,cursor:"pointer"}}/></th>
+            <th style={{padding:"0 8px 8px",borderBottom:"1px solid "+T.border}}><ColSelect value={colRoom} onChange={setColRoom} options={uniqOpts(parsed2026.map(p=>p.roomType))} style={{...colInputStyle,cursor:"pointer"}}/></th>
             <th style={{padding:"0 8px 8px",borderBottom:"1px solid "+T.border}}>
               <div style={{display:"flex",gap:3}}>
                 <input type="date" value={colDateFrom} onChange={e=>setColDateFrom(e.target.value)} style={{...colInputStyle,fontSize:9,padding:"3px 2px"}}/>
