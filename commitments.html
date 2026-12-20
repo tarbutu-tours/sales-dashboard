@@ -193,23 +193,15 @@ async function analyzeContract() {
     'נתח את החוזה הבא של חברת תעופה וחלץ את המידע הבא. החזר JSON בלבד (בלי markdown, בלי backticks):\n{"name":"שם החברה","terms":"תנאי התחייבות","cancellation":[{"days":"טווח ימים","penalty":"דמי ביטול"}],"notes":"הערות חשובות"}\n\nהחוזה:\n' + text;
 
   try {
-    var response = await fetch("https://api.anthropic.com/v1/messages", {
+    var response = await fetch("https://script.google.com/macros/s/AKfycbxxs2zysopvrG_0oQ5AI6ofoInawziuWpLUQfZ4fn1KpKXw_AVX5w20AQ4OckICCIoBFw/exec", {
       method: "POST",
-      headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({
-        model: "claude-sonnet-4-6",
-        max_tokens: 1000,
-        messages: [{role: "user", content: prompt}]
-      })
+      headers: {"Content-Type": "text/plain;charset=utf-8"},
+      body: JSON.stringify({action: "ai", prompt: prompt, max_tokens: 1000})
     });
 
     var data = await response.json();
-    var responseText = "";
-    if (data.content) {
-      for (var i = 0; i < data.content.length; i++) {
-        if (data.content[i].text) responseText += data.content[i].text;
-      }
-    }
+    if (data.error) throw new Error(data.error);
+    var responseText = data.text || "";
 
     // Clean and parse JSON
     responseText = responseText.replace(/```json/g, "").replace(/```/g, "").trim();

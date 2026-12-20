@@ -31,6 +31,8 @@ const ct = { fontSize:11, color:T.muted, fontWeight:600, marginBottom:10, textTr
 
 // כל הסכומים בדולרים (ILS → USD)
 const ILS_TO_USD = 3.7;
+const WEBAPP_URL = "https://script.google.com/macros/s/AKfycbxxs2zysopvrG_0oQ5AI6ofoInawziuWpLUQfZ4fn1KpKXw_AVX5w20AQ4OckICCIoBFw/exec";
+const localDateStr = d => d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
 const fmt = v => {
   if(!v||isNaN(v)) return "$0";
   v = Number(v) / ILS_TO_USD;
@@ -791,15 +793,17 @@ function DailySummaryTab({open, won, newDeals, recW, calls, acOK, ib, ob, ms, sm
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState("");
 
-  const yesterday = new Date(); yesterday.setDate(yesterday.getDate()-1);
-  const yStr = yesterday.toISOString().split("T")[0];
-  const todayStr = new Date().toISOString().split("T")[0];
+  const defaultDay = (()=>{ const y=new Date(); y.setDate(y.getDate()-1); return localDateStr(y); })();
+  const [dayStr, setDayStr] = useState(defaultDay);
+  const yStr = dayStr;
+  const yesterday = new Date(dayStr+"T12:00:00");
+  const dayLabel = dayStr===defaultDay ? "אתמול" : dayStr.split("-").reverse().join(".");
 
   // Yesterday's data
-  const yDeals = (newDeals||[]).filter(d=>d.add_time&&d.add_time.substring(0,10)===yStr);
+  const yDeals = (((newDeals&&newDeals.length)?newDeals:open)||[]).filter(d=>d.add_time&&d.add_time.substring(0,10)===yStr);
   const yWon = (won||[]).filter(d=>d.won_time&&d.won_time.substring(0,10)===yStr);
   const yWonVal = yWon.reduce((s,d)=>s+(Number(d.value)||0),0);
-  const yCalls = (calls||[]).filter(c=>{const ts=new Date((c.started_at||c.created_at||0)*1000);return ts.toISOString().split("T")[0]===yStr;});
+  const yCalls = (calls||[]).filter(c=>localDateStr(new Date((c.started_at||c.created_at||0)*1000))===yStr);
   const yMissed = yCalls.filter(c=>c.missed===true||c.status==="missed"||(c.direction==="inbound"&&c.answered===false)||(c.direction==="inbound"&&!c.duration));
   const yInbound = yCalls.filter(c=>c.direction==="inbound");
   const yOutbound = yCalls.filter(c=>c.direction==="outbound");
@@ -808,6 +812,15 @@ function DailySummaryTab({open, won, newDeals, recW, calls, acOK, ib, ob, ms, sm
   const stuck = (open||[]).filter(x=>daysIn(x)>14);
   const waiting = (open||[]).filter(x=>daysIn(x)>7&&daysIn(x)<=14);
   const highValue = (open||[]).sort((a,b)=>(Number(b.value)||0)-(Number(a.value)||0)).slice(0,5);
+
+  // Deals expected to close
+  const todayLocal = localDateStr(new Date());
+  const dayDiff = ds => Math.round((new Date(ds+"T12:00:00")-new Date(todayLocal+"T12:00:00"))/86400000);
+  const expectedClose = (open||[]).filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d.expected_close_date||"") && dayDiff(d.expected_close_date)<=30)
+    .sort((a,b)=>a.expected_close_date.localeCompare(b.expected_close_date)).slice(0,8);
+  const hasAnyExpected = (open||[]).some(d=>/^\d{4}-\d{2}-\d{2}$/.test(d.expected_close_date||""));
+  const CLOSING_STAGES = ["נשלחו טפסים","טפסים חתומים","גבייה מידית","Negotiations Started"];
+  const closingStage = (open||[]).filter(d=>CLOSING_STAGES.includes(sm[d.stage_id]||"")).sort((a,b)=>(Number(b.value)||0)-(Number(a.value)||0)).slice(0,8);
 
   // Commitments deadlines
   const cruiseCompanies = (() => { try { return JSON.parse(localStorage.getItem("commitment_cruise")||"[]"); } catch(e) { return []; } })();
@@ -853,23 +866,12 @@ function DailySummaryTab({open, won, newDeals, recW, calls, acOK, ib, ob, ms, sm
         stuckDetails,
         agentStuck: agentStuckStr,
         waitingDeals: waiting.length,
+        closingSoon: [...expectedClose,...closingStage.filter(d=>!expectedClose.includes(d))].slice(0,8).map(d=>({title:d.title||"",agent:um[d.user_id?.id||d.user_id]||"",stage:sm[d.stage_id]||"",date:d.expected_close_date||""})),
         totalOpen: (open||[]).length,
         highValueDeals: highValue.map(d=>({title:d.title,value:d.value,days:daysIn(d),agent:um[d.user_id?.id||d.user_id]||"",stage:sm[d.stage_id]||""})),
       };
 
-      const ANTHROPIC_URL = "https://api.anthropic.com/v1/messages";
-      const resp = await fetch(ANTHROPIC_URL, {
-        method:"POST",
-        headers:{
-          "Content-Type":"application/json",
-          "x-api-key":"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",
-          "anthropic-version":"2023-06-01",
-          "anthropic-dangerous-direct-browser-access":"true"
-        },
-        body:JSON.stringify({
-          model:"claude-sonnet-4-6",
-          max_tokens:1200,
-          messages:[{role:"user",content:`אתה עוזר עסקי של חברת תיירות שמוכרת קרוזים וטיולים מאורגנים. כתוב סיכום יומי קצר ומעשי בעברית.
+      const promptText = `אתה עוזר עסקי של חברת תיירות שמוכרת קרוזים וטיולים מאורגנים. כתוב סיכום יומי קצר ומעשי בעברית.
 
 נתוני אתמול (${yStr}):
 - עסקאות חדשות: ${context.newDeals}
@@ -884,6 +886,7 @@ ${context.missedNumbers.length>0?"- מספרים שלא נענו לחזור אל
 ${context.stuckDetails.length>0?"- פירוט תקועות: "+context.stuckDetails.map(d=>d.title+" ("+d.agent+", "+d.days+" יום, "+d.stage+")").join(" | "):""}
 ${context.agentStuck?"- תקועות לפי נציג: "+context.agentStuck:""}
 - ממתינות 7-14 יום: ${context.waitingDeals}
+${context.closingSoon.length>0?"- עסקאות שצפויות להיסגר / בשלבי סגירה: "+context.closingSoon.map(d=>d.title+" ("+d.agent+", "+d.stage+(d.date?", סגירה צפויה "+d.date:"")+")").join(" | "):""}
 - עסקאות בערך גבוה: ${context.highValueDeals.map(d=>d.title+" - "+d.agent+" (₪"+Math.round(d.value).toLocaleString()+", "+d.days+" ימים, "+d.stage+")").join(" | ")}
 
 כתוב:
@@ -892,11 +895,11 @@ ${context.agentStuck?"- תקועות לפי נציג: "+context.agentStuck:""}
 3. אם יש שיחות שלא נענו — ציין את המספרים לחזור אליהם
 4. אם נציג ספציפי יש לו הרבה תקועות — ציין אותו בשם
 
-כתוב בנקודות, קצר וממוקד. שמות ספציפיים > מספרים כלליים.`}]
-        })
-      });
+כתוב בנקודות, קצר וממוקד. שמות ספציפיים > מספרים כלליים.`;
+      const resp = await fetch(WEBAPP_URL, {method:"POST", headers:{"Content-Type":"text/plain;charset=utf-8"}, body:JSON.stringify({action:"ai", prompt:promptText, max_tokens:1200})});
       const data = await resp.json();
-      const text = data.content?.map(c=>c.text||"").join("\n") || "לא התקבלה תשובה";
+      if(data.error) throw new Error(data.error);
+      const text = data.text || "לא התקבלה תשובה";
       setAiSummary(text);
     } catch(ex) {
       setAiError("שגיאה ביצירת סיכום: "+ex.message);
@@ -905,16 +908,24 @@ ${context.agentStuck?"- תקועות לפי נציג: "+context.agentStuck:""}
     }
   }
 
-  useEffect(()=>{ if(!aiSummary && !aiLoading) generateAISummary(); },[]);
+  useEffect(()=>{ setAiSummary(null); generateAISummary(); },[dayStr]);
 
   const fmtDateHe = ds => { const d=new Date(ds); return d.toLocaleDateString("he-IL",{weekday:"long",day:"2-digit",month:"2-digit",year:"numeric"}); };
 
   return <div>
-    <SecDiv color={T.gold}>🌅 סיכום יומי — {fmtDateHe(yesterday)}</SecDiv>
+    <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10,flexWrap:"wrap"}}>
+      <SecDiv color={T.gold}>🌅 סיכום יומי — {fmtDateHe(yesterday)}</SecDiv>
+      <div style={{display:"flex",alignItems:"center",gap:6,marginBottom:10}}>
+        <span style={{fontSize:11,color:T.muted}}>📅 יום:</span>
+        <input type="date" value={dayStr} max={localDateStr(new Date())} onChange={e=>{ if(e.target.value) setDayStr(e.target.value); }}
+          style={{background:T.navyCard,border:"1px solid "+T.border,color:"#F0F4F8",fontSize:12,padding:"4px 8px",borderRadius:6}}/>
+        {dayStr!==defaultDay && <button onClick={()=>setDayStr(defaultDay)} style={{background:"transparent",border:"1px solid "+T.border,color:T.muted,fontSize:11,padding:"4px 8px",borderRadius:6,cursor:"pointer"}}>אתמול</button>}
+      </div>
+    </div>
 
     {/* Yesterday KPIs */}
     <div style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:10,marginBottom:12}}>
-      <Kpi label="📋 עסקאות חדשות" value={yDeals.length} delta="אתמול"/>
+      <Kpi label="📋 עסקאות חדשות" value={yDeals.length} delta={dayLabel}/>
       <Kpi label="✅ נסגרו" value={yWon.length} delta={yWonVal>0?fmt(yWonVal):""} color={T.teal} dc={T.teal}/>
       <Kpi label="📞 שיחות" value={yCalls.length} delta={`${yInbound.length} נכנסות, ${yOutbound.length} יוצאות`}/>
       <Kpi label="🔕 לא נענו" value={yMissed.length} color={yMissed.length>3?T.red:T.gold} dc={yMissed.length>3?T.red:T.gold}/>
@@ -924,7 +935,7 @@ ${context.agentStuck?"- תקועות לפי נציג: "+context.agentStuck:""}
       {/* AI Summary */}
       <div style={{...card,gridColumn:aiSummary?"1":"1 / -1"}}>
         <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:10}}>
-          <div style={ct}>🤖 ניתוח AI — מה קרה אתמול ומה לעשות היום</div>
+          <div style={ct}>🤖 ניתוח AI — מה קרה ב{dayLabel} ומה לעשות היום</div>
           <button onClick={generateAISummary} disabled={aiLoading}
             style={{background:T.teal,color:"#06251f",fontWeight:600,fontSize:11,padding:"4px 12px",borderRadius:6,border:"none",cursor:"pointer"}}>
             {aiLoading?"⏳ מנתח...":"↻ חדש"}
@@ -964,6 +975,34 @@ ${context.agentStuck?"- תקועות לפי נציג: "+context.agentStuck:""}
             </div>;
           })}
         </div>}
+
+        {/* Deals expected to close */}
+        <div style={card}>
+          <div style={ct}>🎯 עסקאות שצפויות להיסגר</div>
+          {expectedClose.length>0 ? expectedClose.map(d=>{
+            const diff=dayDiff(d.expected_close_date);
+            return <div key={d.id} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"5px 0",borderBottom:"1px solid "+T.border}}>
+              <div>
+                <div style={{fontSize:11,color:"#F0F4F8"}}>{(d.title||"").substring(0,25)}</div>
+                <div style={{fontSize:10,color:T.muted}}>{sm[d.stage_id]||""} · {(um[d.user_id?.id||d.user_id]||"").split(" ")[0]} · {d.expected_close_date.split("-").reverse().join(".")}</div>
+              </div>
+              <div style={{textAlign:"left"}}>
+                <div style={{fontSize:12,fontWeight:600,color:T.teal}}>{fmt(d.value)}</div>
+                <div style={{fontSize:10,color:diff<0?T.red:T.muted}}>{diff<0?("באיחור "+(-diff)+" ימים"):diff===0?"היום":("בעוד "+diff+" ימים")}</div>
+              </div>
+            </div>;
+          }) : <div style={{fontSize:11,color:T.muted,padding:"4px 0"}}>{hasAnyExpected?"אין עסקאות עם תאריך סגירה צפוי ב-30 הימים הקרובים.":"לא מוגדר תאריך סגירה צפוי בעסקאות ב-Pipedrive (או שהסנכרון עוד לא רץ אחרי העדכון)."}</div>}
+          {closingStage.length>0 && <div style={{marginTop:8}}>
+            <div style={{fontSize:10,color:T.muted,marginBottom:2}}>בשלבי סגירה (טפסים / משא ומתן / גבייה)</div>
+            {closingStage.map(d=><div key={d.id} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"4px 0",borderBottom:"1px solid "+T.border}}>
+              <div>
+                <div style={{fontSize:11,color:"#F0F4F8"}}>{(d.title||"").substring(0,25)}</div>
+                <div style={{fontSize:10,color:T.muted}}>{sm[d.stage_id]||""} · {(um[d.user_id?.id||d.user_id]||"").split(" ")[0]}</div>
+              </div>
+              <span style={{fontSize:11,fontWeight:600,color:T.teal}}>{fmt(d.value)}</span>
+            </div>)}
+          </div>}
+        </div>
 
         {/* High value deals */}
         {highValue.length>0 && <div style={card}>
@@ -1234,7 +1273,7 @@ function AircallTabInner({allCalls}) {
   const rate = realCalls.length?Math.round((realCalls.length-ms.length)/realCalls.length*100):0;
 
   const agentStats={};
-  realCalls.forEach(c=>{const name=(c.user&&c.user.name)||"לא ידוע";if(!agentStats[name])agentStats[name]={name,total:0,inbound:0,outbound:0,missed:0,duration:0,answered:0};agentStats[name].total++;if(c.direction==="inbound")agentStats[name].inbound++;if(c.direction==="outbound")agentStats[name].outbound++;const isMissed=c.missed===true||c.status==="missed"||(c.direction==="inbound"&&c.answered===false)||(c.direction==="inbound"&&!c.duration);if(isMissed)agentStats[name].missed++;else{agentStats[name].answered++;agentStats[name].duration+=(c.duration||0);}});
+  realCalls.forEach(c=>{const name=(c.user&&c.user.name)||"ללא נציג";if(!agentStats[name])agentStats[name]={name,total:0,inbound:0,outbound:0,missed:0,duration:0,answered:0};agentStats[name].total++;if(c.direction==="inbound")agentStats[name].inbound++;if(c.direction==="outbound")agentStats[name].outbound++;const isMissed=c.missed===true||c.status==="missed"||(c.direction==="inbound"&&c.answered===false)||(c.direction==="inbound"&&!c.duration);if(isMissed)agentStats[name].missed++;else{agentStats[name].answered++;agentStats[name].duration+=(c.duration||0);}});
   const agentArr=Object.values(agentStats).sort((a,b)=>b.total-a.total);
   const hourStats=Array(24).fill(0);realCalls.forEach(c=>{const h=new Date((c.started_at||c.created_at||0)*1000).getHours();hourStats[h]++;});const maxHour=Math.max(...hourStats,1);
   const missedCalls=ms;
@@ -1269,6 +1308,7 @@ function calcRange(days) {
   const today=new Date();
   const localDate=d=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
   const todayStr=localDate(today);
+  if(String(days).startsWith("custom:")){const [,f,t]=String(days).split(":");const fmtHe=x=>x.split("-").reverse().join(".");return{fromStr:f,toStr:t,label:f===t?fmtHe(f):fmtHe(f)+" – "+fmtHe(t)};}
   if(days==="today") return {fromStr:todayStr,toStr:todayStr,label:"היום"};
   if(days==="yesterday"){const y=new Date(today);y.setDate(y.getDate()-1);return{fromStr:localDate(y),toStr:localDate(y),label:"אתמול"};}
   if(days==="this_week"){const d=new Date(today);d.setDate(d.getDate()-d.getDay());return{fromStr:localDate(d),toStr:todayStr,label:"השבוע"};}
@@ -1279,7 +1319,18 @@ function calcRange(days) {
 }
 
 function DateFilter({value, onChange}) {
-  return <select value={value} onChange={e=>onChange(e.target.value)}
+  const isCustom = String(value).startsWith("custom:");
+  const parts = isCustom ? String(value).split(":") : [];
+  const cFrom = parts[1]||"", cTo = parts[2]||"";
+  const todayS = localDateStr(new Date());
+  const inputStyle = {background:T.navyCard,border:"1px solid "+T.border,color:"#F0F4F8",fontSize:12,padding:"4px 8px",borderRadius:6};
+  return <div style={{display:"inline-flex",alignItems:"center",gap:6,flexWrap:"wrap"}}>
+  {isCustom && <>
+    <input type="date" value={cFrom} max={cTo||todayS} onChange={e=>{ if(e.target.value) onChange("custom:"+e.target.value+":"+(cTo&&cTo>=e.target.value?cTo:e.target.value)); }} style={inputStyle}/>
+    <span style={{fontSize:11,color:T.muted}}>עד</span>
+    <input type="date" value={cTo} min={cFrom} max={todayS} onChange={e=>{ if(e.target.value) onChange("custom:"+(cFrom&&cFrom<=e.target.value?cFrom:e.target.value)+":"+e.target.value); }} style={inputStyle}/>
+  </>}
+  <select value={isCustom?"custom":value} onChange={e=>{ const v=e.target.value; onChange(v==="custom"?("custom:"+todayS+":"+todayS):v); }}
     style={{background:T.navyCard,border:"1px solid "+T.border,color:"#F0F4F8",fontSize:12,padding:"5px 10px",borderRadius:6,cursor:"pointer"}}>
     <option value="today">היום</option>
     <option value="yesterday">אתמול</option>
@@ -1289,7 +1340,9 @@ function DateFilter({value, onChange}) {
     <option value="last_month">חודש שעבר</option>
     <option value="7">7 ימים אחרונים</option>
     <option value="90">רבעון</option>
-  </select>;
+    <option value="custom">📅 טווח תאריכים...</option>
+  </select>
+  </div>;
 }
 
 function filterCalls(calls, fromStr, toStr) {
@@ -1482,7 +1535,7 @@ function App() {
         id: Number(d.id)||0, title: d.title||"", value: Number(d.value)||0,
         currency: d.currency||"", status: d.status||"", stage_id: Number(d.stage_id)||0,
         user_id: {id: Number(d.user_id)||0}, add_time: String(d.add_time||""),
-        won_time: String(d.won_time||""), stage_change_time: String(d.stage_change_time||""),
+        won_time: String(d.won_time||""), stage_change_time: String(d.stage_change_time||""), expected_close_date: String(d.expected_close_date||"").substring(0,10),
         [F_SOURCE]: String(d.source||""), [F_TOUR_CODE]: String(d.tour_code||"")
       });
 
