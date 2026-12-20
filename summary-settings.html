@@ -255,6 +255,27 @@ function addEmail() {
   showMsg("✓ " + email + " נוסף");
 }
 
+var editingEmailIndex = -1;
+
+function escHtml(t) { return String(t).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
+
+function editEmail(index) { editingEmailIndex = index; renderEmails(); var el = document.getElementById("editEmailInput"); if (el) { el.focus(); el.select(); } }
+
+function cancelEditEmail() { editingEmailIndex = -1; renderEmails(); }
+
+function saveEditEmail(index) {
+  var val = document.getElementById("editEmailInput").value.trim();
+  if (!val || !val.includes("@")) { alert("הכנס כתובת מייל תקינה"); return; }
+  for (var i = 0; i < settings.emails.length; i++) {
+    if (i !== index && settings.emails[i].email.toLowerCase() === val.toLowerCase()) { alert("המייל כבר קיים ברשימה"); return; }
+  }
+  settings.emails[index].email = val;
+  localStorage.setItem("summary_settings", JSON.stringify(settings));
+  editingEmailIndex = -1;
+  renderEmails();
+  showMsg("✓ המייל עודכן — לחץ 'שמור הגדרות' כדי לשמור");
+}
+
 function removeEmail(index) {
   settings.emails.splice(index, 1);
   localStorage.setItem("summary_settings", JSON.stringify(settings));
@@ -278,11 +299,19 @@ function renderEmails() {
   for (var i = 0; i < settings.emails.length; i++) {
     var e = settings.emails[i];
     html += '<tr style="border-bottom:1px solid rgba(255,255,255,.05)">';
-    html += '<td style="padding:8px;color:#F0F4F8;font-weight:500">' + e.email + '</td>';
+    if (i === editingEmailIndex) {
+      html += '<td style="padding:8px"><input id="editEmailInput" type="email" value="' + escHtml(e.email) + '" onkeydown="if(event.key===\'Enter\')saveEditEmail(' + i + ');if(event.key===\'Escape\')cancelEditEmail()" style="width:100%"></td>';
+    } else {
+      html += '<td style="padding:8px;color:#F0F4F8;font-weight:500">' + escHtml(e.email) + '</td>';
+    }
     html += '<td style="text-align:center;padding:8px"><input type="checkbox" ' + (e.daily ? 'checked' : '') + ' onchange="toggleEmailType(' + i + ',\'daily\')" style="accent-color:#1DB8A0;width:16px;height:16px;cursor:pointer"></td>';
     html += '<td style="text-align:center;padding:8px"><input type="checkbox" ' + (e.weekly ? 'checked' : '') + ' onchange="toggleEmailType(' + i + ',\'weekly\')" style="accent-color:#F0B429;width:16px;height:16px;cursor:pointer"></td>';
     html += '<td style="text-align:center;padding:8px"><input type="checkbox" ' + (e.monthly ? 'checked' : '') + ' onchange="toggleEmailType(' + i + ',\'monthly\')" style="accent-color:#7B68EE;width:16px;height:16px;cursor:pointer"></td>';
-    html += '<td style="padding:8px"><button class="btn-del" onclick="removeEmail(' + i + ')">🗑</button></td>';
+    if (i === editingEmailIndex) {
+      html += '<td style="padding:8px;white-space:nowrap"><button class="btn-add" onclick="saveEditEmail(' + i + ')">✓ שמור</button> <button class="btn-del" onclick="cancelEditEmail()">ביטול</button></td>';
+    } else {
+      html += '<td style="padding:8px;white-space:nowrap"><button class="btn-add" onclick="editEmail(' + i + ')">✏️</button> <button class="btn-del" onclick="removeEmail(' + i + ')">🗑</button></td>';
+    }
     html += '</tr>';
   }
   html += '</tbody></table>';
