@@ -35,6 +35,8 @@ const ct = { fontSize:11, color:T.muted, fontWeight:600, marginBottom:10, textTr
 // כל הסכומים בדולרים (ILS → USD)
 const ILS_TO_USD = 3.7;
 const WEBAPP_URL = "https://script.google.com/macros/s/AKfycbxxs2zysopvrG_0oQ5AI6ofoInawziuWpLUQfZ4fn1KpKXw_AVX5w20AQ4OckICCIoBFw/exec";
+const normCode = v => { const m=String(v||"").trim().match(/^([A-Za-z]{4})(?![A-Za-z])/); return m?m[1].toUpperCase():""; };
+const parseProdName = n => { n=String(n||""); const code=normCode(n); const rest=code?n.trim().slice(4):n; const num=(rest.match(/\d{3,}/)||[""])[0]; let rt=rest.replace(/\d{3,}/,"").split(/\s*-\s*/).map(x=>x.trim()).filter(Boolean); rt=rt.filter((x,i)=>rt.indexOf(x)===i).join(" - "); return {code,tripNum:num,roomType:rt}; };
 const localDateStr = d => d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
 const fmt = v => {
   if(!v||isNaN(v)) return "$0";
@@ -537,7 +539,7 @@ function LeadsTable({open, sm, um, filterAgent, filterStage}) {
   const base = open
     .filter(d=>filterAgent==="all"||(String(d.user_id?.id||d.user_id))===filterAgent)
     .filter(d=>filterStage==="all"||String(d.stage_id)===filterStage)
-    .map(d=>({...d,_d:daysIn(d),_tripCode:d[F_TOUR_CODE]||"",_source:SOURCE_OPTIONS[String(d[F_SOURCE])]||d[F_SOURCE]||"–",_agent:(um[d.user_id?.id||d.user_id]||"–").split(" ")[0]}))
+    .map(d=>({...d,_d:daysIn(d),_tripCode:normCode(d[F_TOUR_CODE]),_source:SOURCE_OPTIONS[String(d[F_SOURCE])]||d[F_SOURCE]||"–",_agent:(um[d.user_id?.id||d.user_id]||"–").split(" ")[0]}))
   ;
   const usdOf = d => (Number(d.value)||0)/ILS_TO_USD;
   const VALUE_RANGES = [
@@ -698,10 +700,7 @@ function ProductsTab({products, codeMap}) {
   };
 
   const parsed=products.map(p=>{
-    const parts=(p.name||"").split("-");
-    const code=parts[0]||"";
-    const tripNum=parts[1]||"";
-    const roomType=parts.slice(2).join("-")||"";
+    const {code,tripNum,roomType}=parseProdName(p.name);
     const free=Number(p[F_FREE])||Number(p.quantity_available)||0;
     const used=Number(p[F_USED])||Number(p.quantity_used)||0;
     const total=Number(p[F_TOTAL])||free+used;
@@ -1072,8 +1071,8 @@ function CommitmentsTab({products, codeMap}) {
   // Parse and aggregate products by trip code
   const tripMap = {};
   (products || []).forEach(p => {
-    const parts = (p.name || "").split("-");
-    const code = parts[0] || "";
+    const code = normCode(p.name);
+    if (!code) return;
     const free = Number(p[F_FREE]) || Number(p.quantity_available) || 0;
     const used = Number(p[F_USED]) || Number(p.quantity_used) || 0;
     const total = Number(p[F_TOTAL]) || free + used;
@@ -1268,7 +1267,7 @@ function MainTabInner({open, won, pVal, sm, um, calls, acOK}) {
       <div style={card}><div style={ct}>נציגים – פתוחות וסגירות</div><AgentStats open={open} won={recW} um={um}/></div>
       <div style={card}><div style={ct}>נסגרו לאחרונה</div>
         {won.sort((a,b)=>new Date(b.won_time||0)-new Date(a.won_time||0)).slice(0,5).map(x=>{
-          const tripCode=x[F_TOUR_CODE]||"";
+          const tripCode=normCode(x[F_TOUR_CODE]);
           return <div key={x.id} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"6px 0",borderBottom:"1px solid "+T.border}}>
             <div><div style={{fontSize:11,color:T.muted}}>{(x.title||"").substring(0,28)}</div>
               {tripCode&&<span style={{fontSize:10,padding:"2px 7px",borderRadius:10,background:"rgba(123,104,238,.1)",color:"#9B8FFF",marginTop:2,display:"inline-block"}}>{tripCode}</span>}
