@@ -61,12 +61,14 @@ const F_USED  = "e72bd51506f19955a82bc8073b6478cf69e50bbb";
 const F_TOTAL = "8037c7753cb6e2aa2c8088c90f71139df06e6116";
 const F_DEPARTURE = "cfe03801231d2fbc0afc5bde16025716fd240099";
 const SOURCE_OPTIONS = {
-  "168":"אייר קרדיט","123":"צוד קשר באתר","130":"פיד פייסבוק","124":"תלקל תרבותו",
-  "129":"תרבותו אדוורדס","125":"תרבותו אוורדס","136":"ניוזלטר תרבותו","137":"תרבותו אינסטגרם",
-  "138":"תרבותו אינטרנט","140":"הפנייה","139":"קמפיין פייסבוק תרבותו","143":"לא זוהה",
-  "144":"צוות","145":"לקוח חוזר","146":"סוכן נסיעות","147":"לא שייעת מקור הגעה",
-  "157":"דף נחיתה כללי","162":"תרבותו - הפניה","166":"תרבותו הט"
+  "168":"יאיר קרוזים","123":"צור קשר באתר תרבותו","124":"טלקול תרבותו","130":"תרבותו אינטרנט",
+  "125":"פיד פייסבוק תרבותו","129":"תרבותו אדוורדס","136":"ניוזלטר תרבותו","137":"תרבותו אדוורדס",
+  "138":"תרבותו אינטרנט","139":"קמפיין פייסבוק תרבותו","157":"תרבותו - דף נחיתה כללי","140":"הפנייה מחבר",
+  "143":"תרבותו","144":"לא זוהה","145":"צוות","146":"לקוח חוזר","147":"סוכן נסיעות",
+  "162":"יאיר שגיא מקור הגעה","166":"תרבותו הוט","298":"בוט","320":"בוט-גוגל אדס","321":"בוט-גוגל אורגני",
+  "322":"בוט-פייסבוק","323":"בוט-ישיר","324":"בוט-ניוזלטר"
 };
+const srcLabel = v => { const k=String(v==null?"":v).trim(); if(!k) return "לא הוזן מקור"; return SOURCE_OPTIONS[k] || (/^\d+$/.test(k) ? "מקור חדש ("+k+")" : k); };
 
 async function wfetch(url, hdrs) {
   const r = await fetch(WORKER+"?url="+encodeURIComponent(url), { headers:hdrs||{}, signal:AbortSignal.timeout(20000) });
@@ -584,7 +586,7 @@ function LeadsTable({open, sm, um, filterAgent, filterStage}) {
   const base = open
     .filter(d=>filterAgent==="all"||(String(d.user_id?.id||d.user_id))===filterAgent)
     .filter(d=>filterStage==="all"||String(d.stage_id)===filterStage)
-    .map(d=>({...d,_d:daysIn(d),_tripCode:normCode(d[F_TOUR_CODE]),_source:SOURCE_OPTIONS[String(d[F_SOURCE])]||d[F_SOURCE]||"–",_agent:(um[d.user_id?.id||d.user_id]||"–").split(" ")[0]}))
+    .map(d=>({...d,_d:daysIn(d),_tripCode:normCode(d[F_TOUR_CODE]),_source:srcLabel(d[F_SOURCE]),_agent:(um[d.user_id?.id||d.user_id]||"–").split(" ")[0]}))
   ;
   const usdOf = d => (Number(d.value)||0)/ILS_TO_USD;
   const VALUE_RANGES = [
