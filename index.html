@@ -822,6 +822,7 @@ function ProductsTab({products, codeMap}) {
 
 function DailySummaryTab({open, won, newDeals, recW, calls, acOK, ib, ob, ms, sm, um, label, fromStr, toStr}) {
   const [aiSummary, setAiSummary] = useState(null);
+  const [aiSavedAt, setAiSavedAt] = useState(null);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState("");
 
@@ -934,6 +935,7 @@ ${context.closingSoon.length>0?"- עסקאות שצפויות להיסגר / ב�
       if(data.error) throw new Error(data.error);
       const text = data.text || "לא התקבלה תשובה";
       setAiSummary(text);
+      try{ const ts=Date.now(); localStorage.setItem("ai_summary_"+dayStr, JSON.stringify({text,ts})); setAiSavedAt(ts); }catch(e){}
     } catch(ex) {
       setAiError("שגיאה ביצירת סיכום: "+ex.message);
     } finally {
@@ -941,7 +943,12 @@ ${context.closingSoon.length>0?"- עסקאות שצפויות להיסגר / ב�
     }
   }
 
-  useEffect(()=>{ setAiSummary(null); generateAISummary(); },[dayStr]);
+  useEffect(()=>{
+    setAiSummary(null); setAiSavedAt(null); setAiError("");
+    let saved=null; try{ saved=JSON.parse(localStorage.getItem("ai_summary_"+dayStr)||"null"); }catch(e){}
+    if(saved && saved.text){ setAiSummary(saved.text); setAiSavedAt(saved.ts||null); }
+    else generateAISummary();
+  },[dayStr]);
 
   const fmtDateHe = ds => { const d=new Date(ds); return d.toLocaleDateString("he-IL",{weekday:"long",day:"2-digit",month:"2-digit",year:"numeric"}); };
 
@@ -977,6 +984,7 @@ ${context.closingSoon.length>0?"- עסקאות שצפויות להיסגר / ב�
         {aiLoading && <div style={{textAlign:"center",padding:"2rem",color:T.muted}}><div className="spinner"/>מנתח את הנתונים...</div>}
         {aiError && <Alert type="red">⚠️ {aiError}</Alert>}
         {aiSummary && <div style={{fontSize:13,color:"#F0F4F8",lineHeight:2,whiteSpace:"pre-wrap"}}>{aiSummary}</div>}
+        {aiSummary && aiSavedAt && !aiLoading && <div style={{fontSize:10,color:T.muted,marginTop:8}}>נשמר ב-{new Date(aiSavedAt).toLocaleString("he-IL",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"})} · לחץ ↻ חדש לעדכון</div>}
       </div>
 
       {/* Action items */}
