@@ -276,6 +276,48 @@ async function fetchGoogleAdsData(fromStr, toStr) {
   return { totalCost, totalConv, campaigns };
 }
 
+function AdvertiserReport() {
+  const [rows,setRows]=useState(null), [sums,setSums]=useState([]), [month,setMonth]=useState(""), [err,setErr]=useState("");
+  useEffect(()=>{ (async()=>{ try{
+    const [a,b]=await Promise.all([fetch(WEBAPP_URL+"?sheet=ads_report").then(r=>r.json()),fetch(WEBAPP_URL+"?sheet=ads_summary").then(r=>r.json())]);
+    const ra=Array.isArray(a)?a:[], sb=Array.isArray(b)?b:[];
+    setRows(ra); setSums(sb); if(sb.length) setMonth(String(sb[sb.length-1].month));
+  }catch(e){ setErr(e.message); setRows([]); } })(); },[]);
+  if(rows===null) return null;
+  if(!sums.length) return <Alert type="gold">📣 דוח המפרסם עדיין לא סונכרן. הרץ ב-Apps Script את syncAdsReport.</Alert>;
+  const sm=sums.find(x=>String(x.month)===month)||sums[sums.length-1];
+  const mr=rows.filter(r=>String(r.month)===String(sm.month));
+  const pf=n=>mr.filter(r=>r.platform===n).sort((x,y)=>(Number(y.cost)||0)-(Number(x.cost)||0));
+  const num=v=>Number(v)||0;
+  const tbl=(title,list)=>list.length>0&&<div style={{marginTop:10}}>
+    <div style={{fontSize:12,color:T.teal,fontWeight:600,marginBottom:4}}>{title}</div>
+    <table style={{width:"100%",borderCollapse:"collapse",fontSize:12}}>
+      <thead><tr>{["קמפיין","הוצאה","חשיפות","קליקים","CPC","לידים","CPL"].map(h=><th key={h} style={{color:T.muted,fontWeight:500,textAlign:"right",padding:"4px 8px 8px",borderBottom:"1px solid "+T.border,fontSize:10}}>{h}</th>)}</tr></thead>
+      <tbody>{list.map((r,i)=><tr key={i} style={{borderBottom:"1px solid "+T.border}}>
+        <td style={{padding:"6px 8px",fontSize:11,color:"#F0F4F8"}}>{r.campaign}{r.target?<span style={{color:T.muted}}> · {r.target}</span>:null}</td>
+        <td style={{padding:"6px 8px",color:T.gold,fontWeight:600}}>{fmtILS(num(r.cost))}</td>
+        <td style={{padding:"6px 8px",color:T.muted}}>{num(r.impressions).toLocaleString()}</td>
+        <td style={{padding:"6px 8px",color:T.muted}}>{num(r.clicks).toLocaleString()}</td>
+        <td style={{padding:"6px 8px",color:T.muted}}>{num(r.cpc)?fmtILS(num(r.cpc)):"–"}</td>
+        <td style={{padding:"6px 8px",color:T.teal}}>{num(r.leads)?Math.round(num(r.leads)*10)/10:"–"}</td>
+        <td style={{padding:"6px 8px",fontWeight:600}}>{num(r.cpl)?fmtILS(num(r.cpl)):"–"}</td>
+      </tr>)}</tbody></table></div>;
+  return <div style={{...card,marginBottom:12}}>
+    <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:10}}>
+      <div style={ct}>📣 דוח המפרסם — {String(sm.period||"")}</div>
+      <select value={String(sm.month)} onChange={e=>setMonth(e.target.value)} style={{fontSize:11,padding:"3px 8px",borderRadius:6,background:"#1A3257",color:"#F0F4F8",border:"1px solid "+T.border}}>{sums.map(x=><option key={String(x.month)} value={String(x.month)}>{String(x.month)}</option>)}</select>
+    </div>
+    <div style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:10}}>
+      <Kpi label="💸 הוצאה" value={fmtILS(num(sm.used))} delta={"מתוך "+fmtILS(num(sm.budget))}/>
+      <Kpi label="📊 ניצול תקציב" value={(num(sm.used_pct)<=1?Math.round(num(sm.used_pct)*1000)/10:num(sm.used_pct))+"%"} color={T.gold} dc={T.gold} delta={"נשאר "+fmtILS(num(sm.remaining))}/>
+      <Kpi label="👥 לידים מדווחים" value={Math.round(num(sm.reported_leads))} color={T.teal} dc={T.teal} delta={"עלות "+fmtILS(num(sm.cost_per_reported_lead))}/>
+      <Kpi label="🧾 לידים לפי CRM" value={num(sm.crm_leads)} color={T.teal} dc={T.teal}/>
+    </div>
+    {tbl("Google",pf("Google"))}{tbl("Meta",pf("Meta"))}
+    {err&&<div style={{fontSize:10,color:T.red,marginTop:6}}>{err}</div>}
+  </div>;
+}
+
 function AdsTab({won, fromStr, toStr, label}) {
   const [report, setReport] = useState(null);
   const [prevReport, setPrevReport] = useState(null);
@@ -401,6 +443,7 @@ function AdsTab({won, fromStr, toStr, label}) {
   const inputStyle = {background:T.navyCard,border:"1px solid "+T.border,color:"#F0F4F8",fontSize:12,padding:"6px 10px",borderRadius:6};
 
   return <div>
+    <AdvertiserReport/>
     <div style={{...card,marginBottom:12}}>
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:10}}>
         <div style={ct}>נתוני Google Ads — {label||"טווח נבחר"}</div>
