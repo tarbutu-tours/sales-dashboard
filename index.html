@@ -189,7 +189,7 @@ function Funnel({open, sm}) {
   open.forEach(d=>{const n=sm[d.stage_id]||"אחר";sc[n]=(sc[n]||0)+1;});
   const arr=Object.entries(sc).sort((a,b)=>b[1]-a[1]);
   const max=arr[0]?.[1]||1;
-  if(!arr.length) return <div style={{color:T.muted,fontSize:12}}>אין עסקאות</div>;
+  if(!arr.length) return <div style={{color:T.muted,fontSize:12}}>אין לידים</div>;
   return <div style={{display:"flex",flexDirection:"column",gap:5}}>
     {arr.map(([n,c],i)=><div key={n} style={{display:"flex",alignItems:"center",gap:7}}>
       <div style={{fontSize:11,color:T.muted,width:78,flexShrink:0,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{n}</div>
@@ -417,7 +417,7 @@ function AdsTab({won, fromStr, toStr, label}) {
     try { localStorage.removeItem("ads_report_prev"); } catch(e) {}
   }
 
-  // עסקאות שנסגרו בטווח
+  // לידים שנסגרו בטווח
   const matchedDeals = (() => {
     if (!dateFrom || !dateTo || !won) return [];
     const lo = dateFrom <= dateTo ? dateFrom : dateTo;
@@ -430,7 +430,7 @@ function AdsTab({won, fromStr, toStr, label}) {
   const cpl = report && report.totalConv > 0 ? report.totalCost / report.totalConv : 0;
   const roi = report && report.totalCost > 0 && revenue > 0 ? revenue / report.totalCost : null;
   const costPerWon = report && matchedDeals.length > 0 ? report.totalCost / matchedDeals.length : null;
-  // אחוז המרה: עסקאות שנסגרו מתוך לידים מגוגל (לא מ-Pipedrive כולו)
+  // אחוז המרה: לידים שנסגרו מתוך לידים מגוגל (לא מ-Pipedrive כולו)
   const convRate = report && report.totalConv > 0 && matchedDeals.length >= 0 ? (matchedDeals.length / report.totalConv * 100) : null;
 
   // השוואה לחודש קודם
@@ -504,7 +504,7 @@ function AdsTab({won, fromStr, toStr, label}) {
     {!report && <Alert type="gold">📊 טרם הועלה דוח. העלה קובץ CSV של "Campaigns" שהורד מ-Google Ads.</Alert>}
 
     {report && <>
-      {dateFrom && dateTo && matchedDeals.length===0 && <Alert type="gold">⚠️ לא נמצאו עסקאות שנסגרו בטווח שנבחר</Alert>}
+      {dateFrom && dateTo && matchedDeals.length===0 && <Alert type="gold">⚠️ לא נמצאו לידים שנסגרו בטווח שנבחר</Alert>}
 
       {/* KPIs ראשיים */}
       <div style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:10,marginBottom:10}}>
@@ -563,6 +563,8 @@ function AdsTab({won, fromStr, toStr, label}) {
   </div>;
 }
 
+const addedDate = d => { const a=String(d.add_time||""); if(!a) return ""; const t=new Date(a.length<=10?a+"T12:00:00":a.replace(" ","T")+(/[zZ]|[+-]\d\d:?\d\d$/.test(a)?"":"Z")); return isNaN(t)?a.substring(0,10):localDateStr(t); };
+
 function ColSelect({value, onChange, options, style}) {
   return <select value={value} onChange={e=>onChange(e.target.value)} style={style}>
     <option value="">הכל</option>
@@ -580,14 +582,16 @@ function LeadsTable({open, sm, um, filterAgent, filterStage}) {
   const [colStatus, setColStatus] = useState("all");
   const [colValue, setColValue] = useState("");
   const [colDays, setColDays] = useState("");
+  const [range, setRange] = useState("all");
 
   const colInputStyle={width:"100%",background:"rgba(0,0,0,.2)",border:"1px solid "+T.border,color:"#F0F4F8",fontSize:10,padding:"3px 6px",borderRadius:4,direction:"rtl"};
 
   const base = open
     .filter(d=>filterAgent==="all"||(String(d.user_id?.id||d.user_id))===filterAgent)
     .filter(d=>filterStage==="all"||String(d.stage_id)===filterStage)
-    .map(d=>({...d,_d:daysIn(d),_tripCode:normCode(d[F_TOUR_CODE]),_source:srcLabel(d[F_SOURCE]),_agent:(um[d.user_id?.id||d.user_id]||"–").split(" ")[0]}))
+    .map(d=>({...d,_added:addedDate(d),_d:daysIn(d),_tripCode:normCode(d[F_TOUR_CODE]),_source:srcLabel(d[F_SOURCE]),_agent:(um[d.user_id?.id||d.user_id]||"–").split(" ")[0]}))
   ;
+  const rg = range==="all" ? null : calcRange(range);
   const usdOf = d => (Number(d.value)||0)/ILS_TO_USD;
   const VALUE_RANGES = [
     {value:"zero",label:"ללא ערך ($0)",test:d=>usdOf(d)<=0},
@@ -603,6 +607,7 @@ function LeadsTable({open, sm, um, filterAgent, filterStage}) {
     {value:"90+",label:"מעל 90 ימים",test:d=>d._d>90}
   ];
   const rows = base
+    .filter(d=>!rg||(d._added&&d._added>=rg.fromStr&&d._added<=rg.toStr))
     .filter(d=>!colTitle||d.title===colTitle)
     .filter(d=>!colSource||d._source===colSource)
     .filter(d=>!colTrip||d._tripCode===colTrip)
@@ -619,17 +624,22 @@ function LeadsTable({open, sm, um, filterAgent, filterStage}) {
     })
     .sort((a,b)=>b._d-a._d);
 
-  if(!open.length) return <div style={{color:T.muted,fontSize:12,textAlign:"center",padding:"1.5rem"}}>אין עסקאות</div>;
+  if(!open.length) return <div style={{color:T.muted,fontSize:12,textAlign:"center",padding:"1.5rem"}}>אין לידים</div>;
 
   return <div style={{overflowX:"auto"}}>
+    <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8,flexWrap:"wrap",gap:8}}>
+      <div style={{fontSize:11,color:T.muted}}>📅 סינון לפי תאריך כניסת הליד</div>
+      <DateFilter value={range} onChange={setRange} allowAll/>
+    </div>
     <table style={{width:"100%",borderCollapse:"collapse",fontSize:12,tableLayout:"fixed"}}>
-      <colgroup><col width="22%"/><col width="13%"/><col width="13%"/><col width="14%"/><col width="9%"/><col width="6%"/><col width="9%"/><col width="14%"/></colgroup>
+      <colgroup><col width="18%"/><col width="9%"/><col width="12%"/><col width="10%"/><col width="12%"/><col width="8%"/><col width="6%"/><col width="9%"/><col width="12%"/></colgroup>
       <thead>
-        <tr>{["שם עסקה","מקור הגעה","קוד טיול","שלב","ערך","ימים","נציג","סטטוס"].map(h=>
+        <tr>{["שם ליד","תאריך כניסה","מקור הגעה","קוד טיול","שלב","ערך","ימים","נציג","סטטוס"].map(h=>
           <th key={h} style={{color:T.muted,fontWeight:500,textAlign:"right",padding:"4px 6px 6px",borderBottom:"none",fontSize:10,textTransform:"uppercase"}}>{h}</th>
         )}</tr>
         <tr>
           <th style={{padding:"0 6px 8px",borderBottom:"1px solid "+T.border}}><ColSelect value={colTitle} onChange={setColTitle} options={uniqOpts(base.map(d=>d.title))} style={{...colInputStyle,cursor:"pointer"}}/></th>
+          <th style={{padding:"0 6px 8px",borderBottom:"1px solid "+T.border}}></th>
           <th style={{padding:"0 6px 8px",borderBottom:"1px solid "+T.border}}><ColSelect value={colSource} onChange={setColSource} options={uniqOpts(base.map(d=>d._source))} style={{...colInputStyle,cursor:"pointer"}}/></th>
           <th style={{padding:"0 6px 8px",borderBottom:"1px solid "+T.border}}><ColSelect value={colTrip} onChange={setColTrip} options={uniqOpts(base.map(d=>d._tripCode))} style={{...colInputStyle,cursor:"pointer"}}/></th>
           <th style={{padding:"0 6px 8px",borderBottom:"1px solid "+T.border}}><ColSelect value={colStage} onChange={setColStage} options={uniqOpts(base.map(d=>sm[d.stage_id]||""))} style={{...colInputStyle,cursor:"pointer"}}/></th>
@@ -647,12 +657,13 @@ function LeadsTable({open, sm, um, filterAgent, filterStage}) {
         </tr>
       </thead>
       <tbody>
-        {rows.length===0&&<tr><td colSpan={8} style={{padding:"1.5rem",textAlign:"center",color:T.muted,fontSize:12}}>אין תוצאות</td></tr>}
+        {rows.length===0&&<tr><td colSpan={9} style={{padding:"1.5rem",textAlign:"center",color:T.muted,fontSize:12}}>אין תוצאות</td></tr>}
         {rows.map(d=>{
           const di=d._d;
           const [bl,bbg,bc]=di>14?[`תקוע ${di}י'`,"rgba(232,72,85,.15)","#F0827A"]:di>7?[`ממתין ${di}י'`,"rgba(240,180,41,.15)",T.gold]:["פעיל","rgba(29,184,160,.15)",T.teal];
           return <tr key={d.id} style={{borderBottom:"1px solid "+T.border}}>
             <td style={{padding:"8px 6px",fontWeight:600,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{(d.title||"").substring(0,22)}</td>
+            <td style={{padding:"8px 6px",color:T.muted,whiteSpace:"nowrap"}}>{d._added?d._added.split("-").reverse().join("."):"–"}</td>
             <td style={{padding:"8px 6px",color:T.muted,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{String(d._source).substring(0,12)}</td>
             <td style={{padding:"8px 6px"}}>{d._tripCode?<span style={{fontSize:10,padding:"2px 7px",borderRadius:10,background:"rgba(123,104,238,.1)",color:"#9B8FFF"}}>{d._tripCode}</span>:"–"}</td>
             <td style={{padding:"8px 6px"}}><span style={{fontSize:10,padding:"2px 7px",borderRadius:10,background:"rgba(29,184,160,.1)",color:T.teal}}>{(sm[d.stage_id]||"–").substring(0,12)}</span></td>
@@ -664,7 +675,7 @@ function LeadsTable({open, sm, um, filterAgent, filterStage}) {
         })}
       </tbody>
     </table>
-    <div style={{fontSize:11,color:T.muted,marginTop:8}}>{rows.length} עסקאות מוצגות מתוך {open.length}</div>
+    <div style={{fontSize:11,color:T.muted,marginTop:8}}>{rows.length} לידים מוצגים מתוך {open.length}{rg?" · "+rg.label:""}</div>
   </div>;
 }
 
@@ -911,7 +922,7 @@ function DailySummaryTab({open, won, newDeals, recW, calls, acOK, ib, ob, ms, sm
   async function generateAISummary() {
     setAiLoading(true); setAiError("");
     try {
-      // נתוני עסקאות תקועות עם שמות ונציגים
+      // נתוני לידים תקועים עם שמות ונציגים
       const stuckDetails = stuck.sort((a,b)=>daysIn(b)-daysIn(a)).slice(0,8).map(d=>({
         title: d.title||"", agent: um[d.user_id?.id||d.user_id]||"", days: daysIn(d), stage: sm[d.stage_id]||"", value: Number(d.value)||0
       }));
@@ -922,7 +933,7 @@ function DailySummaryTab({open, won, newDeals, recW, calls, acOK, ib, ob, ms, sm
         return (c.raw_digits||c.from||c.number||"") + " (" + ts.toLocaleTimeString("he-IL",{hour:"2-digit",minute:"2-digit"}) + ")";
       });
 
-      // עסקאות שנסגרו אתמול עם שמות
+      // לידים שנסגרו אתמול עם שמות
       const wonDetails = yWon.slice(0,5).map(d=>({title:d.title||"",value:Number(d.value)||0,agent:um[d.user_id?.id||d.user_id]||""}));
 
       // ביצועי נציגים — מי יש לו הכי הרבה תקועות
@@ -953,20 +964,20 @@ function DailySummaryTab({open, won, newDeals, recW, calls, acOK, ib, ob, ms, sm
       const promptText = `אתה עוזר עסקי של חברת תיירות שמוכרת קרוזים וטיולים מאורגנים. כתוב סיכום יומי קצר ומעשי בעברית.
 
 נתוני אתמול (${yStr}):
-- עסקאות חדשות: ${context.newDeals}
-- עסקאות שנסגרו: ${context.wonDeals} (ערך: ₪${Math.round(context.wonValue).toLocaleString()})
+- לידים חדשים: ${context.newDeals}
+- לידים שנסגרו: ${context.wonDeals} (ערך: ₪${Math.round(context.wonValue).toLocaleString()})
 ${context.wonDetails.length>0?"- פירוט סגירות: "+context.wonDetails.map(d=>d.title+" - "+d.agent+" (₪"+Math.round(d.value).toLocaleString()+")").join(", "):""}
 - שיחות: ${context.totalCalls} (נכנסות: ${context.inbound}, יוצאות: ${context.outbound}, לא נענו: ${context.missed})
 ${context.missedNumbers.length>0?"- מספרים שלא נענו לחזור אליהם: "+context.missedNumbers.join(", "):""}
 
 מצב נוכחי:
-- עסקאות פתוחות: ${context.totalOpen}
+- לידים פתוחים: ${context.totalOpen}
 - תקועות מעל 14 יום: ${context.stuckDeals}
 ${context.stuckDetails.length>0?"- פירוט תקועות: "+context.stuckDetails.map(d=>d.title+" ("+d.agent+", "+d.days+" יום, "+d.stage+")").join(" | "):""}
 ${context.agentStuck?"- תקועות לפי נציג: "+context.agentStuck:""}
 - ממתינות 7-14 יום: ${context.waitingDeals}
-${context.closingSoon.length>0?"- עסקאות שצפויות להיסגר / בשלבי סגירה: "+context.closingSoon.map(d=>d.title+" ("+d.agent+", "+d.stage+(d.date?", סגירה צפויה "+d.date:"")+")").join(" | "):""}
-- עסקאות בערך גבוה: ${context.highValueDeals.map(d=>d.title+" - "+d.agent+" (₪"+Math.round(d.value).toLocaleString()+", "+d.days+" ימים, "+d.stage+")").join(" | ")}
+${context.closingSoon.length>0?"- לידים שצפויים להיסגר / בשלבי סגירה: "+context.closingSoon.map(d=>d.title+" ("+d.agent+", "+d.stage+(d.date?", סגירה צפויה "+d.date:"")+")").join(" | "):""}
+- לידים בערך גבוה: ${context.highValueDeals.map(d=>d.title+" - "+d.agent+" (₪"+Math.round(d.value).toLocaleString()+", "+d.days+" ימים, "+d.stage+")").join(" | ")}
 
 כתוב:
 1. סיכום קצר של אתמול (2-3 משפטים)
@@ -1010,7 +1021,7 @@ ${context.closingSoon.length>0?"- עסקאות שצפויות להיסגר / ב�
 
     {/* Yesterday KPIs */}
     <div style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:10,marginBottom:12}}>
-      <Kpi label="📋 עסקאות חדשות" value={yDeals.length} delta={dayLabel}/>
+      <Kpi label="📋 לידים חדשים" value={yDeals.length} delta={dayLabel}/>
       <Kpi label="✅ נסגרו" value={yWon.length} delta={yWonVal>0?fmt(yWonVal):""} color={T.teal} dc={T.teal}/>
       <Kpi label="📞 שיחות" value={yCalls.length} delta={`${yInbound.length} נכנסות, ${yOutbound.length} יוצאות`}/>
       <Kpi label="🔕 לא נענו" value={yMissed.length} color={yMissed.length>3?T.red:T.gold} dc={yMissed.length>3?T.red:T.gold}/>
@@ -1036,7 +1047,7 @@ ${context.closingSoon.length>0?"- עסקאות שצפויות להיסגר / ב�
       <div style={{display:"flex",flexDirection:"column",gap:12}}>
         {/* Stuck deals */}
         {stuck.length>0 && <div style={card}>
-          <div style={ct}>⚠️ עסקאות תקועות ({stuck.length})</div>
+          <div style={ct}>⚠️ לידים תקועים ({stuck.length})</div>
           {stuck.sort((a,b)=>daysIn(b)-daysIn(a)).slice(0,5).map(d=>
             <div key={d.id} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"5px 0",borderBottom:"1px solid "+T.border}}>
               <div>
@@ -1064,7 +1075,7 @@ ${context.closingSoon.length>0?"- עסקאות שצפויות להיסגר / ב�
 
         {/* Deals expected to close */}
         <div style={card}>
-          <div style={ct}>🎯 עסקאות שצפויות להיסגר</div>
+          <div style={ct}>🎯 לידים שצפויים להיסגר</div>
           {expectedClose.length>0 ? expectedClose.map(d=>{
             const diff=dayDiff(d.expected_close_date);
             return <div key={d.id} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"5px 0",borderBottom:"1px solid "+T.border}}>
@@ -1077,7 +1088,7 @@ ${context.closingSoon.length>0?"- עסקאות שצפויות להיסגר / ב�
                 <div style={{fontSize:10,color:diff<0?T.red:T.muted}}>{diff<0?("באיחור "+(-diff)+" ימים"):diff===0?"היום":("בעוד "+diff+" ימים")}</div>
               </div>
             </div>;
-          }) : <div style={{fontSize:11,color:T.muted,padding:"4px 0"}}>{hasAnyExpected?"אין עסקאות עם תאריך סגירה צפוי ב-30 הימים הקרובים.":"לא מוגדר תאריך סגירה צפוי בעסקאות ב-Pipedrive (או שהסנכרון עוד לא רץ אחרי העדכון)."}</div>}
+          }) : <div style={{fontSize:11,color:T.muted,padding:"4px 0"}}>{hasAnyExpected?"אין לידים עם תאריך סגירה צפוי ב-30 הימים הקרובים.":"לא מוגדר תאריך סגירה צפוי בעסקאות ב-Pipedrive (או שהסנכרון עוד לא רץ אחרי העדכון)."}</div>}
           {closingStage.length>0 && <div style={{marginTop:8}}>
             <div style={{fontSize:10,color:T.muted,marginBottom:2}}>בשלבי סגירה (טפסים / משא ומתן / גבייה)</div>
             {closingStage.map(d=><div key={d.id} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"4px 0",borderBottom:"1px solid "+T.border}}>
@@ -1092,7 +1103,7 @@ ${context.closingSoon.length>0?"- עסקאות שצפויות להיסגר / ב�
 
         {/* High value deals */}
         {highValue.length>0 && <div style={card}>
-          <div style={ct}>💎 עסקאות בערך גבוה</div>
+          <div style={ct}>💎 לידים בערך גבוה</div>
           {highValue.map(d=>
             <div key={d.id} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"5px 0",borderBottom:"1px solid "+T.border}}>
               <div>
@@ -1283,11 +1294,11 @@ function MainTabInner({open, won, pVal, sm, um, calls, acOK}) {
 
   return <div>
     <div style={{display:"flex",justifyContent:"flex-end",marginBottom:10}}><DateFilter value={days} onChange={setDays}/></div>
-    {stuck>0&&<Alert type="red">⚠️ {stuck} עסקאות תקועות מעל 14 ימים</Alert>}
+    {stuck>0&&<Alert type="red">⚠️ {stuck} לידים תקועים מעל 14 ימים</Alert>}
     <SecDiv>Pipedrive – סיכום</SecDiv>
     <div style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:10,marginBottom:10}}>
-      <Kpi label="📋 עסקאות חדשות" value={newDeals.length} delta={label}/>
-      <Kpi label="📂 עסקאות פתוחות" value={open.length} delta="סה״כ ב-pipeline"/>
+      <Kpi label="📋 לידים חדשים" value={newDeals.length} delta={label}/>
+      <Kpi label="📂 לידים פתוחים" value={open.length} delta="סה״כ ב-pipeline"/>
       <Kpi label="✅ נסגרו" value={recW.length} delta={label} dc={T.teal}/>
       <Kpi label="💰 ערך pipeline" value={fmt(pVal)} color={T.gold} dc={T.gold}/>
     </div>
@@ -1322,7 +1333,7 @@ function MainTabInner({open, won, pVal, sm, um, calls, acOK}) {
             <span style={{fontSize:12,fontWeight:600,color:T.teal}}>{fmt(x.value)}</span>
           </div>;
         })}
-        {!won.length&&<div style={{color:T.muted,fontSize:12}}>אין עסקאות</div>}
+        {!won.length&&<div style={{color:T.muted,fontSize:12}}>אין לידים</div>}
       </div>
     </div>
   </div>;
@@ -1395,7 +1406,7 @@ function calcRange(days) {
   const p=new Date(today);p.setDate(p.getDate()-Number(days||30));return{fromStr:localDate(p),toStr:todayStr,label:days+" ימים"};
 }
 
-function DateFilter({value, onChange}) {
+function DateFilter({value, onChange, allowAll}) {
   const isCustom = String(value).startsWith("custom:");
   const parts = isCustom ? String(value).split(":") : [];
   const cFrom = parts[1]||"", cTo = parts[2]||"";
@@ -1409,6 +1420,7 @@ function DateFilter({value, onChange}) {
   </>}
   <select value={isCustom?"custom":value} onChange={e=>{ const v=e.target.value; onChange(v==="custom"?("custom:"+todayS+":"+todayS):v); }}
     style={{background:T.navyCard,border:"1px solid "+T.border,color:"#F0F4F8",fontSize:12,padding:"5px 10px",borderRadius:6,cursor:"pointer"}}>
+    {allowAll && <option value="all">כל התקופה</option>}
     <option value="today">היום</option>
     <option value="yesterday">אתמול</option>
     <option value="this_week">השבוע הזה</option>
@@ -1594,9 +1606,9 @@ function App() {
     const e=[];
 
     try {
-      setStatus("שולף עסקאות...");
-      const rawOpen = await sheetJSON("deals_open").catch(()=>{e.push("שגיאה בעסקאות פתוחות");return[];});
-      const rawWon = await sheetJSON("deals_won").catch(()=>{e.push("שגיאה בעסקאות שנסגרו");return[];});
+      setStatus("שולף לידים...");
+      const rawOpen = await sheetJSON("deals_open").catch(()=>{e.push("שגיאה בלידים פתוחים");return[];});
+      const rawWon = await sheetJSON("deals_won").catch(()=>{e.push("שגיאה בלידים שנסגרו");return[];});
       
       setStatus("שולף משתמשים...");
       const rawUsers = await sheetJSON("users").catch(()=>[]);
@@ -1728,9 +1740,9 @@ function App() {
                 <option value="all">כל השלבים</option>
                 {Object.entries(sm).map(([id,name])=><option key={id} value={id}>{name}</option>)}
               </select>
-              <span style={{fontSize:11,color:T.muted}}>{open.length} עסקאות פתוחות</span>
+              <span style={{fontSize:11,color:T.muted}}>{open.length} לידים פתוחים</span>
             </div>
-            <SecDiv color={T.gold}>כל העסקאות הפתוחות</SecDiv>
+            <SecDiv color={T.gold}>כל הלידים הפתוחים</SecDiv>
             <div style={card}><LeadsTable open={open} sm={sm} um={um} filterAgent={filterAgent} filterStage={filterStage}/></div>
           </>;
 
