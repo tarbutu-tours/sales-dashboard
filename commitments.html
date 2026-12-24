@@ -47,15 +47,20 @@ tr:hover td{background:rgba(255,255,255,.02)}
 .modal h2{color:#1DB8A0}
 .ai-status{font-size:12px;color:#7B68EE;margin-top:8px;min-height:18px}
 .contract-box{background:#0B1F3A;border:2px dashed rgba(123,104,238,.3);border-radius:12px;padding:20px;text-align:center;margin-bottom:12px}
+.upload-zone{border:2px dashed rgba(29,184,160,.45);border-radius:12px;padding:18px;text-align:center;cursor:pointer;margin-bottom:12px;background:rgba(29,184,160,.05);transition:all .15s}
+.upload-zone.drag,.upload-zone:hover{background:rgba(29,184,160,.12);border-color:#1DB8A0}
+.file-chip{display:inline-flex;align-items:center;gap:8px;background:#132847;border:1px solid rgba(255,255,255,.1);border-radius:20px;padding:4px 12px;font-size:12px;margin:4px}
 .contract-box textarea{min-height:200px;font-size:12px;line-height:1.8}
 </style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
 </head>
 <body>
 
 <div class="topbar">
   <div>
     <h1>💼 ניהול התחייבויות — חברות שייט ותעופה</h1>
-    <div class="sub">הגדר כאן את חברות השייט והתעופה. אפשר להדביק חוזה ו-AI יחלץ את התנאים אוטומטית.</div>
+    <div class="sub">הגדר כאן את חברות השייט והתעופה. אפשר להעלות חוזה ו-AI יחלץ את התנאים, ותוכל לבדוק ולאשר לפני השמירה.</div>
   </div>
   <a href="index.html" class="back-btn">← חזור לדשבורד</a>
 </div>
@@ -72,9 +77,16 @@ tr:hover td{background:rgba(255,255,255,.02)}
     </select>
     <button class="btn-ai" onclick="analyzeContract()" id="aiBtn">🤖 נתח חוזה</button>
   </div>
+  <div class="upload-zone" id="uploadZone" onclick="document.getElementById('contractFile').click()">
+    <div style="font-size:26px">📎</div>
+    <div style="font-size:14px;color:#F0F4F8;font-weight:600;margin:4px 0">לחץ כאן להעלאת חוזה (או גרור לכאן קובץ)</div>
+    <div style="font-size:11px;color:#7A9BBF">PDF, Word (docx) או טקסט. אפשר לבחור כמה קבצים של אותה חברה</div>
+    <input type="file" id="contractFile" accept=".pdf,.docx,.txt" multiple style="display:none" onchange="handleFiles(this.files)"/>
+  </div>
+  <div id="fileList"></div>
   <div class="contract-box">
-    <div style="font-size:13px;color:#7A9BBF;margin-bottom:8px">📋 הדבק כאן את טקסט החוזה</div>
-    <textarea id="contractText" placeholder="העתק את תוכן החוזה מ-PDF או מייל והדבק כאן..."></textarea>
+    <div style="font-size:13px;color:#7A9BBF;margin-bottom:8px">📋 הטקסט שיישלח לניתוח (אפשר גם להדביק ידנית, ולתקן)</div>
+    <textarea id="contractText" placeholder="אחרי העלאת קובץ הטקסט שלו יופיע כאן. אפשר גם להדביק טקסט חוזה ידנית..."></textarea>
   </div>
   <div class="ai-status" id="aiStatus"></div>
 </div>
@@ -124,6 +136,7 @@ var cruiseCompanies = [];
 var airlineCompanies = [];
 var editingIndex = -1;
 var editingType = "";
+var pendingPrefill = null;
 var paymentCount = 100;
 var cancelCount = 100;
 
@@ -178,11 +191,89 @@ function renderAirline() {
   }).join("");
 }
 
+// ==================== FILE UPLOAD ====================
+var uploadedNames = [];
+var MAX_CHARS = 11000;
+
+async function readFileText(file) {
+  var name = file.name.toLowerCase();
+  if (name.endsWith(".txt")) return await file.text();
+  if (name.endsWith(".docx")) {
+    var buf = await file.arrayBuffer();
+    var r = await mammoth.extractRawText({arrayBuffer: buf});
+    return r.value || "";
+  }
+  if (name.endsWith(".pdf")) {
+    pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+    var data = new Uint8Array(await file.arrayBuffer());
+    var pdf = await pdfjsLib.getDocument({data: data}).promise;
+    var out = [];
+    for (var p = 1; p <= pdf.numPages; p++) {
+      var page = await pdf.getPage(p);
+      var tc = await page.getTextContent();
+      var line = "", lastY = null;
+      tc.items.forEach(function(it) {
+        var y = it.transform[5];
+        if (lastY !== null && Math.abs(y - lastY) > 3) { out.push(line.trim()); line = ""; }
+        line += it.str + " "; lastY = y;
+      });
+      if (line.trim()) out.push(line.trim());
+    }
+    return out.join("\n");
+  }
+  throw new Error("סוג קובץ לא נתמך: " + file.name);
+}
+
+async function handleFiles(files) {
+  var status = document.getElementById("aiStatus");
+  var box = document.getElementById("contractText");
+  status.style.color = "#7B68EE";
+  for (var i = 0; i < files.length; i++) {
+    var f = files[i];
+    status.textContent = "⏳ קורא את " + f.name + "...";
+    try {
+      var txt = (await readFileText(f)).trim();
+      if (txt.length < 50) {
+        status.style.color = "#F0B429";
+        status.textContent = "⚠️ " + f.name + ": לא נמצא טקסט בקובץ (אולי זה סריקה/תמונה). הדבק את הטקסט ידנית.";
+        continue;
+      }
+      box.value = (box.value ? box.value + "\n\n" : "") + txt;
+      uploadedNames.push(f.name);
+      status.style.color = "#1DB8A0";
+      status.textContent = "✅ " + f.name + " נקרא (" + txt.length.toLocaleString() + " תווים). לחץ על 'נתח חוזה'.";
+    } catch (e) {
+      status.style.color = "#F0827A";
+      status.textContent = "❌ " + f.name + ": " + e.message;
+    }
+  }
+  renderFileList();
+  document.getElementById("contractFile").value = "";
+  if (box.value.length > MAX_CHARS) {
+    status.style.color = "#F0B429";
+    status.textContent += "  ⚠️ החוזה ארוך (" + box.value.length.toLocaleString() + " תווים). רק " + MAX_CHARS.toLocaleString() + " התווים הראשונים יישלחו לניתוח.";
+  }
+}
+function renderFileList() {
+  document.getElementById("fileList").innerHTML = uploadedNames.map(function(n, i) {
+    return '<span class="file-chip">📄 ' + escH(n) + ' <a href="#" onclick="removeFile(' + i + ');return false" style="color:#F0827A;text-decoration:none">✕</a></span>';
+  }).join("");
+}
+function removeFile(i) { uploadedNames.splice(i, 1); renderFileList(); if (!uploadedNames.length) document.getElementById("contractText").value = ""; }
+function escH(t) { return String(t).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
+(function() {
+  var z = document.getElementById("uploadZone");
+  ["dragenter","dragover"].forEach(function(ev){ z.addEventListener(ev, function(e){ e.preventDefault(); z.classList.add("drag"); }); });
+  ["dragleave","drop"].forEach(function(ev){ z.addEventListener(ev, function(e){ e.preventDefault(); z.classList.remove("drag"); }); });
+  z.addEventListener("drop", function(e){ if (e.dataTransfer && e.dataTransfer.files.length) handleFiles(e.dataTransfer.files); });
+})();
+
 // ==================== AI CONTRACT ANALYSIS ====================
 
 async function analyzeContract() {
   var text = document.getElementById("contractText").value.trim();
-  if (!text) { alert("הדבק את תוכן החוזה קודם"); return; }
+  if (!text) { alert("העלה קובץ חוזה או הדבק את הטקסט קודם"); return; }
+  if (text.length > MAX_CHARS) text = text.substring(0, MAX_CHARS);
   var type = document.getElementById("contractType").value;
   var btn = document.getElementById("aiBtn");
   var status = document.getElementById("aiStatus");
@@ -210,40 +301,10 @@ async function analyzeContract() {
     responseText = responseText.replace(/```json/g, "").replace(/```/g, "").trim();
     var parsed = JSON.parse(responseText);
 
-    if (type === "cruise") {
-      // Check if company already exists
-      var existingIdx = -1;
-      for (var j = 0; j < cruiseCompanies.length; j++) {
-        if (cruiseCompanies[j].name === parsed.name) { existingIdx = j; break; }
-      }
-      if (existingIdx >= 0) {
-        if (confirm("חברת " + parsed.name + " כבר קיימת. לעדכן?")) {
-          cruiseCompanies[existingIdx] = parsed;
-        }
-      } else {
-        cruiseCompanies.push(parsed);
-      }
-      switchTab("cruise");
-    } else {
-      var existingIdx2 = -1;
-      for (var k = 0; k < airlineCompanies.length; k++) {
-        if (airlineCompanies[k].name === parsed.name) { existingIdx2 = k; break; }
-      }
-      if (existingIdx2 >= 0) {
-        if (confirm("חברת " + parsed.name + " כבר קיימת. לעדכן?")) {
-          airlineCompanies[existingIdx2] = parsed;
-        }
-      } else {
-        airlineCompanies.push(parsed);
-      }
-      switchTab("airline");
-    }
-
-    save(); renderAll();
+    if (uploadedNames.length) parsed.contractFiles = uploadedNames.slice();
     status.style.color = "#1DB8A0";
-    status.textContent = "✅ " + parsed.name + " נוסף בהצלחה!";
-    document.getElementById("contractText").value = "";
-
+    status.textContent = "✅ הניתוח הסתיים. בדוק את התנאים בחלון, תקן אם צריך ולחץ שמור.";
+    openModal(type, undefined, parsed);
   } catch(err) {
     status.style.color = "#F0827A";
     status.textContent = "❌ שגיאה: " + err.message;
@@ -255,36 +316,37 @@ async function analyzeContract() {
 
 // ==================== MANUAL MODAL ====================
 
-function openModal(type, index) {
+function openModal(type, index, prefill) {
   editingType = type;
   editingIndex = index !== undefined ? index : -1;
   var isEdit = editingIndex >= 0;
-  var data = isEdit ? (type === "cruise" ? cruiseCompanies[index] : airlineCompanies[index]) : null;
+  var data = isEdit ? (type === "cruise" ? cruiseCompanies[index] : airlineCompanies[index]) : (prefill || null);
+  pendingPrefill = (!isEdit && prefill) ? prefill : null;
 
   if (type === "cruise") {
     var payments = data ? data.payments || [] : [];
     var cancellation = data ? data.cancellation || [] : [];
     var html = '<h2>'+(isEdit ? "✏️ עריכת" : "➕ הוספת")+' חברת שייט</h2>';
-    html += '<div class="form-group"><label>שם החברה</label><input id="mName" value="'+(data&&data.name||"")+'" style="width:100%"/></div>';
-    html += '<div class="form-group"><label>עמלה</label><input id="mCommission" value="'+(data&&data.commission||"")+'" placeholder="למשל: 13%" style="width:100%"/></div>';
+    html += '<div class="form-group"><label>שם החברה</label><input id="mName" value="'+escH(data&&data.name||"")+'" style="width:100%"/></div>';
+    html += '<div class="form-group"><label>עמלה</label><input id="mCommission" value="'+escH(data&&data.commission||"")+'" placeholder="למשל: 13%" style="width:100%"/></div>';
     html += '<div class="section-title">תנאי תשלום</div><div id="paymentsContainer">';
-    for (var i = 0; i < payments.length; i++) { html += paymentRow(i, payments[i].description); }
+    for (var i = 0; i < payments.length; i++) { html += paymentRow(i, escH(payments[i].description)); }
     html += '</div><button class="btn" style="background:rgba(29,184,160,.1);color:#1DB8A0;border:1px solid rgba(29,184,160,.2);margin:6px 0" onclick="addPaymentRow()">+ הוסף תשלום</button>';
     html += '<div class="section-title">דמי ביטול</div><div id="cancelContainer">';
-    for (var j = 0; j < cancellation.length; j++) { html += cancelRow(j, cancellation[j].days, cancellation[j].penalty); }
+    for (var j = 0; j < cancellation.length; j++) { html += cancelRow(j, escH(cancellation[j].days), escH(cancellation[j].penalty)); }
     html += '</div><button class="btn" style="background:rgba(240,180,41,.1);color:#F0B429;border:1px solid rgba(240,180,41,.2);margin:6px 0" onclick="addCancelRow()">+ הוסף טווח ביטול</button>';
-    html += '<div class="section-title">הערות</div><div class="form-group"><textarea id="mNotes" placeholder="הערות...">'+(data&&data.notes||"")+'</textarea></div>';
+    html += '<div class="section-title">הערות</div><div class="form-group"><textarea id="mNotes" placeholder="הערות...">'+escH(data&&data.notes||"")+'</textarea></div>';
     html += '<div style="display:flex;gap:8px;margin-top:14px"><button class="btn btn-add" style="flex:1" onclick="saveCruise()">💾 שמור</button><button class="btn" style="flex:1;background:rgba(255,255,255,.05);color:#7A9BBF" onclick="closeModal()">ביטול</button></div>';
     document.getElementById("modalContent").innerHTML = html;
   } else {
     var cancellation2 = data ? data.cancellation || [] : [];
     var html2 = '<h2>'+(isEdit ? "✏️ עריכת" : "➕ הוספת")+' חברת תעופה</h2>';
-    html2 += '<div class="form-group"><label>שם החברה</label><input id="mName" value="'+(data&&data.name||"")+'" style="width:100%"/></div>';
-    html2 += '<div class="form-group"><label>תנאי התחייבות</label><textarea id="mTerms" placeholder="למשל: התחייבות ל-20 מושבים...">'+(data&&data.terms||"")+'</textarea></div>';
+    html2 += '<div class="form-group"><label>שם החברה</label><input id="mName" value="'+escH(data&&data.name||"")+'" style="width:100%"/></div>';
+    html2 += '<div class="form-group"><label>תנאי התחייבות</label><textarea id="mTerms" placeholder="למשל: התחייבות ל-20 מושבים...">'+escH(data&&data.terms||"")+'</textarea></div>';
     html2 += '<div class="section-title">דמי ביטול</div><div id="cancelContainer">';
-    for (var k = 0; k < cancellation2.length; k++) { html2 += cancelRow(k, cancellation2[k].days, cancellation2[k].penalty); }
+    for (var k = 0; k < cancellation2.length; k++) { html2 += cancelRow(k, escH(cancellation2[k].days), escH(cancellation2[k].penalty)); }
     html2 += '</div><button class="btn" style="background:rgba(240,180,41,.1);color:#F0B429;border:1px solid rgba(240,180,41,.2);margin:6px 0" onclick="addCancelRow()">+ הוסף טווח ביטול</button>';
-    html2 += '<div class="section-title">הערות</div><div class="form-group"><textarea id="mNotes" placeholder="הערות...">'+(data&&data.notes||"")+'</textarea></div>';
+    html2 += '<div class="section-title">הערות</div><div class="form-group"><textarea id="mNotes" placeholder="הערות...">'+escH(data&&data.notes||"")+'</textarea></div>';
     html2 += '<div style="display:flex;gap:8px;margin-top:14px"><button class="btn btn-add" style="flex:1" onclick="saveAirline()">💾 שמור</button><button class="btn" style="flex:1;background:rgba(255,255,255,.05);color:#7A9BBF" onclick="closeModal()">ביטול</button></div>';
     document.getElementById("modalContent").innerHTML = html2;
   }
@@ -326,14 +388,18 @@ function collectCancellation() {
 function saveCruise() {
   var name = document.getElementById("mName").value.trim(); if (!name) { alert("הכנס שם חברה"); return; }
   var obj = {name: name, commission: document.getElementById("mCommission").value.trim(), payments: collectPayments(), cancellation: collectCancellation(), notes: document.getElementById("mNotes").value.trim()};
+  if (pendingPrefill && pendingPrefill.contractFiles) obj.contractFiles = pendingPrefill.contractFiles;
+  if (editingIndex < 0) { var dup = cruiseCompanies.findIndex(function(c){return c.name === name;}); if (dup >= 0) { if (!confirm("חברת " + name + " כבר קיימת. לעדכן?")) return; editingIndex = dup; } }
   if (editingIndex >= 0) { cruiseCompanies[editingIndex] = obj; } else { cruiseCompanies.push(obj); }
-  save(); renderAll(); closeModal(); showMsg("✓ "+name+" נשמרה");
+  save(); renderAll(); closeModal(); showMsg("✓ "+name+" נשמרה"); if (pendingPrefill) { uploadedNames = []; renderFileList(); document.getElementById("contractText").value = ""; pendingPrefill = null; switchTab(editingType); }
 }
 function saveAirline() {
   var name = document.getElementById("mName").value.trim(); if (!name) { alert("הכנס שם חברה"); return; }
   var obj = {name: name, terms: document.getElementById("mTerms").value.trim(), cancellation: collectCancellation(), notes: document.getElementById("mNotes").value.trim()};
+  if (pendingPrefill && pendingPrefill.contractFiles) obj.contractFiles = pendingPrefill.contractFiles;
+  if (editingIndex < 0) { var dup = airlineCompanies.findIndex(function(c){return c.name === name;}); if (dup >= 0) { if (!confirm("חברת " + name + " כבר קיימת. לעדכן?")) return; editingIndex = dup; } }
   if (editingIndex >= 0) { airlineCompanies[editingIndex] = obj; } else { airlineCompanies.push(obj); }
-  save(); renderAll(); closeModal(); showMsg("✓ "+name+" נשמרה");
+  save(); renderAll(); closeModal(); showMsg("✓ "+name+" נשמרה"); if (pendingPrefill) { uploadedNames = []; renderFileList(); document.getElementById("contractText").value = ""; pendingPrefill = null; switchTab(editingType); }
 }
 function editCompany(type, index) { openModal(type, index); }
 function deleteCompany(type, index) {
