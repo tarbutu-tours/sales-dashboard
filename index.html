@@ -1206,8 +1206,8 @@ function CommitmentsTab({products, codeMap}) {
               if(!nums.length) return null;
               if(nums.length >= 2) return {lo:Math.min(nums[0],nums[1]), hi:Math.max(nums[0],nums[1])};
               const n = nums[0];
-              if(/\+|מעל|ויותר|יותר|לפחות|>/.test(txt)) return {lo:n, hi:Infinity};
-              if(/ומטה|פחות|עד|ואילך|מטה|</.test(txt)) return {lo:0, hi:n};
+              if(/ומטה|פחות|ואילך|מטה|</.test(txt)) return {lo:0, hi:n};
+              if(/\+|מעל|ויותר|יותר|לפחות|>|ומעלה|מאישור|ועד|עד\s*\d+\s*(יום|ימים)\s*לפני/.test(txt)) return {lo:n, hi:Infinity};
               const allMax = Math.max(0, ...zones.map(x=>Math.max(0, ...((String(x.days||"").match(/\d+/g)||[]).map(Number)))));
               return (zones.length > 1 && n >= allMax) ? {lo:n, hi:Infinity} : {lo:0, hi:n};
             };
