@@ -283,14 +283,14 @@ async function analyzeContract() {
   status.textContent = "מנתח את החוזה, אנא המתן...";
 
   var prompt = type === "cruise" ?
-    'נתח את החוזה הבא של חברת שייט וחלץ את המידע הבא. החזר JSON בלבד (בלי markdown, בלי backticks):\n{"name":"שם החברה","commission":"אחוז עמלה","payments":[{"description":"תיאור תשלום"}],"cancellation":[{"days":"טווח ימים","penalty":"דמי ביטול"}],"notes":"הערות חשובות"}\n\nהחוזה:\n' + text :
-    'נתח את החוזה הבא של חברת תעופה וחלץ את המידע הבא. החזר JSON בלבד (בלי markdown, בלי backticks):\n{"name":"שם החברה","terms":"תנאי התחייבות","cancellation":[{"days":"טווח ימים","penalty":"דמי ביטול"}],"notes":"הערות חשובות"}\n\nהחוזה:\n' + text;
+    'נתח את החוזה הבא של חברת שייט וחלץ את המידע הבא. החזר JSON בלבד (בלי markdown, בלי backticks):\n{"name":"שם החברה","commission":"אחוז עמלה","payments":[{"description":"תיאור תשלום"}],"cancellation":[{"days":"טווח ימים","penalty":"דמי ביטול"}],"notes":"הערות חשובות"}\n\nכללים: היה תמציתי מאוד. כל תיאור תשלום או דמי ביטול עד 15 מילים. עד 8 תשלומים ועד 8 טווחי ביטול. הערות עד 25 מילים. אל תעתיק סעיפים שלמים. השתמש בגרשיים כפולים רק כמבנה ה-JSON, ובתוך הטקסט השתמש בגרש בודד.\n\nהחוזה:\n' + text :
+    'נתח את החוזה הבא של חברת תעופה וחלץ את המידע הבא. החזר JSON בלבד (בלי markdown, בלי backticks):\n{"name":"שם החברה","terms":"תנאי התחייבות","cancellation":[{"days":"טווח ימים","penalty":"דמי ביטול"}],"notes":"הערות חשובות"}\n\nכללים: היה תמציתי מאוד. כל תיאור תשלום או דמי ביטול עד 15 מילים. עד 8 תשלומים ועד 8 טווחי ביטול. הערות עד 25 מילים. אל תעתיק סעיפים שלמים. השתמש בגרשיים כפולים רק כמבנה ה-JSON, ובתוך הטקסט השתמש בגרש בודד.\n\nהחוזה:\n' + text;
 
   try {
     var response = await fetch("https://script.google.com/macros/s/AKfycbxxs2zysopvrG_0oQ5AI6ofoInawziuWpLUQfZ4fn1KpKXw_AVX5w20AQ4OckICCIoBFw/exec", {
       method: "POST",
       headers: {"Content-Type": "text/plain;charset=utf-8"},
-      body: JSON.stringify({action: "ai", prompt: prompt, max_tokens: 1000})
+      body: JSON.stringify({action: "ai", prompt: prompt, max_tokens: 1500})
     });
 
     var data = await response.json();
@@ -299,7 +299,11 @@ async function analyzeContract() {
 
     // Clean and parse JSON
     responseText = responseText.replace(/```json/g, "").replace(/```/g, "").trim();
-    var parsed = JSON.parse(responseText);
+    var a0 = responseText.indexOf("{"), a1 = responseText.lastIndexOf("}");
+    if (a0 < 0 || a1 < a0) throw new Error("ה-AI לא החזיר תשובה תקינה. נסה שוב, או קצר את הטקסט.");
+    var parsed;
+    try { parsed = JSON.parse(responseText.substring(a0, a1 + 1)); }
+    catch (pe) { throw new Error("התשובה נקטעה כי החוזה ארוך מדי. הדבק רק את הקטעים של תשלומים וביטולים ונסה שוב."); }
 
     if (uploadedNames.length) parsed.contractFiles = uploadedNames.slice();
     status.style.color = "#1DB8A0";
