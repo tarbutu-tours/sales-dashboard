@@ -1127,18 +1127,20 @@ function CommitmentsTab({products, codeMap}) {
   // Parse and aggregate products by trip code
   const tripMap = {};
   (products || []).forEach(p => {
-    const code = normCode(p.name);
+    const pn = parseProdName(p.name);
+    const code = pn.code;
     if (!code) return;
+    const key = pn.tripNum ? code + "-" + pn.tripNum : code;
     const free = Number(p[F_FREE]) || Number(p.quantity_available) || 0;
     const used = Number(p[F_USED]) || Number(p.quantity_used) || 0;
     const total = Number(p[F_TOTAL]) || free + used;
     const dep = p[F_DEPARTURE] || "";
     if (!dep || dep < MIN_DATE) return;
-    if (!tripMap[code]) tripMap[code] = { code, name: codeMap[code] || "", totalRooms: 0, soldRooms: 0, freeRooms: 0, departureDate: dep };
-    tripMap[code].totalRooms += total;
-    tripMap[code].soldRooms += used;
-    tripMap[code].freeRooms += free;
-    if (dep < tripMap[code].departureDate) tripMap[code].departureDate = dep;
+    if (!tripMap[key]) tripMap[key] = { key, code, name: codeMap[code] || "", totalRooms: 0, soldRooms: 0, freeRooms: 0, departureDate: dep };
+    tripMap[key].totalRooms += total;
+    tripMap[key].soldRooms += used;
+    tripMap[key].freeRooms += free;
+    if (dep < tripMap[key].departureDate) tripMap[key].departureDate = dep;
   });
 
   const todayStr = new Date().toISOString().split("T")[0];
@@ -1181,7 +1183,7 @@ function CommitmentsTab({products, codeMap}) {
         <tbody>
           {trips.length === 0 && <tr><td colSpan={9} style={{textAlign:"center",color:T.muted,padding:"2rem"}}>אין מוצרים</td></tr>}
           {trips.map(t => {
-            const sel = selections[t.code] || {};
+            const sel = selections[t.key] || selections[t.code] || {};
             const selectedCruise = cruiseCompanies.find(c => c.name === sel.cruise);
             const selectedAirline = airlineCompanies.find(c => c.name === sel.airline);
             const daysLeft = diffDays(t.departureDate);
@@ -1210,9 +1212,9 @@ function CommitmentsTab({products, codeMap}) {
               return {dateStr, inZone, zoneColor};
             };
 
-            return <tr key={t.code} style={{borderBottom:"1px solid "+T.border,verticalAlign:"top"}}>
+            return <tr key={t.key} style={{borderBottom:"1px solid "+T.border,verticalAlign:"top"}}>
               <td style={{padding:"8px"}}>
-                <div style={{fontWeight:600,color:"#F0F4F8"}}>{t.code}</div>
+                <div style={{fontWeight:600,color:"#F0F4F8"}}>{t.key}</div>
                 {t.name && <div style={{fontSize:10,color:T.muted}}>{t.name}</div>}
               </td>
               <td style={{padding:"8px",fontSize:11,color:T.muted,whiteSpace:"nowrap"}}>
@@ -1223,7 +1225,7 @@ function CommitmentsTab({products, codeMap}) {
               <td style={{padding:"8px",fontWeight:600,color:T.teal}}>{t.soldRooms}</td>
               <td style={{padding:"8px",fontWeight:600,color:freeColor}}>{t.freeRooms}</td>
               <td style={{padding:"8px"}}>
-                <select value={sel.cruise||""} onChange={e=>updateSelection(t.code,"cruise",e.target.value)}
+                <select value={sel.cruise||""} onChange={e=>updateSelection(t.key,"cruise",e.target.value)}
                   style={{background:T.navy,border:"1px solid "+T.border,color:sel.cruise?"#F0F4F8":T.muted,fontSize:11,padding:"4px 6px",borderRadius:6,cursor:"pointer",width:"100%",minWidth:90}}>
                   <option value="">בחר...</option>
                   {cruiseCompanies.map(c=><option key={c.name} value={c.name}>{c.name}</option>)}
@@ -1246,7 +1248,7 @@ function CommitmentsTab({products, codeMap}) {
                 })() : <span style={{fontSize:10,color:T.muted}}>–</span>}
               </td>
               <td style={{padding:"8px"}}>
-                <select value={sel.airline||""} onChange={e=>updateSelection(t.code,"airline",e.target.value)}
+                <select value={sel.airline||""} onChange={e=>updateSelection(t.key,"airline",e.target.value)}
                   style={{background:T.navy,border:"1px solid "+T.border,color:sel.airline?"#F0F4F8":T.muted,fontSize:11,padding:"4px 6px",borderRadius:6,cursor:"pointer",width:"100%",minWidth:90}}>
                   <option value="">בחר...</option>
                   {airlineCompanies.map(c=><option key={c.name} value={c.name}>{c.name}</option>)}
