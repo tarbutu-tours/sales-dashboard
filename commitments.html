@@ -143,6 +143,7 @@ var cancelCount = 100;
 var DEFAULT_CRUISE = [{name:"MSC Cruises",commission:"13% ממחיר הבסיס",payments:[{description:"מקדמה: $50 לנוסע (מינימום $100 לחדר) — בחתימה על ההסכם"},{description:"15% ממחיר ההפלגה — לא יאוחר מ-120 יום לפני ההפלגה"},{description:"50% ממחיר ההפלגה — לא יאוחר מ-65 יום לפני ההפלגה"},{description:"15% + יתרה — לא יאוחר מ-30 יום לפני ההפלגה"}],cancellation:[{days:"120+",penalty:"מקדמה בלבד ($50/נוסע)"},{days:"119-65",penalty:"15% ממחיר ההפלגה"},{days:"64-31",penalty:"50% ממחיר ההפלגה"},{days:"30-16",penalty:"70% ממחיר ההפלגה"},{days:"15 ומטה",penalty:"100% ממחיר ההפלגה"}],notes:"נוסע חופשי אחרי 20 נוסעים משלמים. ביטול חדר אחד מקבוצה של 10+ חדרים מעל 65 יום — ללא דמי ביטול."}];
 
 function load() {
+  var hadLocal = localStorage.getItem("commitment_cruise") !== null;
   try {
     var c = localStorage.getItem("commitment_cruise");
     cruiseCompanies = c ? JSON.parse(c) : DEFAULT_CRUISE.map(function(x){return JSON.parse(JSON.stringify(x));});
@@ -150,12 +151,49 @@ function load() {
     if (a) airlineCompanies = JSON.parse(a);
   } catch(e) {}
   save(); renderAll();
+  syncFromSheet(hadLocal);
 }
 
 function save() {
   localStorage.setItem("commitment_cruise", JSON.stringify(cruiseCompanies));
   localStorage.setItem("commitment_airline", JSON.stringify(airlineCompanies));
+  if (syncReady) { kvPush("commitment_cruise", JSON.stringify(cruiseCompanies)); kvPush("commitment_airline", JSON.stringify(airlineCompanies)); }
 }
+// ==================== SYNC WITH GOOGLE SHEET ====================
+var KV_URL = "https://script.google.com/macros/s/AKfycbxxs2zysopvrG_0oQ5AI6ofoInawziuWpLUQfZ4fn1KpKXw_AVX5w20AQ4OckICCIoBFw/exec";
+var syncReady = false;
+var KV_KEYS = ["commitment_cruise", "commitment_airline", "commitment_selections"];
+function kvPush(key, value) {
+  try {
+    fetch(KV_URL, {method:"POST", headers:{"Content-Type":"text/plain;charset=utf-8"}, body: JSON.stringify({action:"kv_set", key:key, value:value})})
+      .then(function(r){return r.json();}).then(function(d){ if (d && d.error) showMsg("⚠️ שמירה בענן נכשלה: " + d.error); }).catch(function(){ showMsg("⚠️ שמירה בענן נכשלה (נשמר בדפדפן בלבד)"); });
+  } catch(e) {}
+}
+function syncFromSheet(hadLocal) {
+  fetch(KV_URL + "?sheet=kv_store").then(function(r){return r.json();}).then(function(rows) {
+    var remote = {};
+    (Array.isArray(rows) ? rows : []).forEach(function(r){ if (r.key) remote[r.key] = String(r.value || ""); });
+    if (remote.commitment_cruise) {
+      try {
+        cruiseCompanies = JSON.parse(remote.commitment_cruise);
+        if (remote.commitment_airline) airlineCompanies = JSON.parse(remote.commitment_airline);
+        localStorage.setItem("commitment_cruise", JSON.stringify(cruiseCompanies));
+        localStorage.setItem("commitment_airline", JSON.stringify(airlineCompanies));
+        if (remote.commitment_selections) localStorage.setItem("commitment_selections", remote.commitment_selections);
+        renderAll();
+        showMsg("☁️ נטענו הנתונים המשותפים");
+      } catch(e) {}
+    } else if (hadLocal) {
+      kvPush("commitment_cruise", JSON.stringify(cruiseCompanies));
+      kvPush("commitment_airline", JSON.stringify(airlineCompanies));
+      var sel = localStorage.getItem("commitment_selections");
+      if (sel) kvPush("commitment_selections", sel);
+      showMsg("☁️ הנתונים מהדפדפן הועלו לגיליון");
+    }
+    syncReady = true;
+  }).catch(function(){ syncReady = true; });
+}
+
 
 function saveAll() { save(); showMsg("✓ נשמר בהצלחה"); }
 function switchTab(tab) {

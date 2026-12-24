@@ -1119,7 +1119,10 @@ ${context.closingSoon.length>0?"- לידים שצפויים להיסגר / בש�
   </div>;
 }
 
+const kvPush = (key, value) => { try{ fetch(WEBAPP_URL,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({action:"kv_set",key,value})}).catch(()=>{}); }catch(e){} };
+
 function CommitmentsTab({products, codeMap}) {
+  const [kvTick, setKvTick] = useState(0);
   const [selections, setSelections] = useState(() => {
     try { const s = localStorage.getItem("commitment_selections"); return s ? JSON.parse(s) : {}; } catch(e) { return {}; }
   });
@@ -1164,7 +1167,22 @@ function CommitmentsTab({products, codeMap}) {
     const next = { ...selections, [code]: { ...(selections[code] || {}), [field]: value } };
     setSelections(next);
     try { localStorage.setItem("commitment_selections", JSON.stringify(next)); } catch(e) {}
+    kvPush("commitment_selections", JSON.stringify(next));
   }
+  useEffect(()=>{ (async()=>{ try{
+    const rows = await fetch(WEBAPP_URL+"?sheet=kv_store").then(r=>r.json());
+    const remote = {}; (Array.isArray(rows)?rows:[]).forEach(r=>{ if(r.key) remote[r.key]=String(r.value||""); });
+    if(remote.commitment_cruise){
+      localStorage.setItem("commitment_cruise", remote.commitment_cruise);
+      if(remote.commitment_airline) localStorage.setItem("commitment_airline", remote.commitment_airline);
+      if(remote.commitment_selections){ localStorage.setItem("commitment_selections", remote.commitment_selections); try{ setSelections(JSON.parse(remote.commitment_selections)); }catch(e){} }
+      setKvTick(x=>x+1);
+    } else if(localStorage.getItem("commitment_cruise")!==null){
+      kvPush("commitment_cruise", localStorage.getItem("commitment_cruise"));
+      if(localStorage.getItem("commitment_airline")) kvPush("commitment_airline", localStorage.getItem("commitment_airline"));
+      if(localStorage.getItem("commitment_selections")) kvPush("commitment_selections", localStorage.getItem("commitment_selections"));
+    }
+  }catch(e){} })(); },[]);
 
   const totalRooms = trips.reduce((s, t) => s + t.totalRooms, 0);
   const totalSold = trips.reduce((s, t) => s + t.soldRooms, 0);
