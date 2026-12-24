@@ -1230,7 +1230,15 @@ function CommitmentsTab({products, codeMap}) {
               const zones = company.cancellation||[];
               if(!zones.length) return <span style={{fontSize:10,color:T.gold}} title="לא הוגדרו דמי ביטול לחברה זו">⚠️ אין נתוני ביטול</span>;
               const cur = zones.find(z => calcDates(z, zones).inZone);
-              if(!cur) return <span style={{fontSize:10,color:T.gold}} title={zones.map(z=>z.days+": "+z.penalty).join(" | ")}>⚠️ אין טווח מתאים ({daysLeft} ימים)</span>;
+              if(!cur){
+                const bs = zones.map(z=>({z,b:zoneBounds(z,zones)})).filter(x=>x.b);
+                const nxt = bs.filter(x=>x.b.hi<daysLeft).sort((a,b)=>b.b.hi-a.b.hi)[0];
+                const dd = nxt ? new Date(new Date(t.departureDate).getTime()-nxt.b.hi*86400000).toLocaleDateString("he-IL",{day:"2-digit",month:"2-digit"}) : "";
+                return <div style={{fontSize:10,padding:"4px 8px",borderRadius:6,background:T.gold+"15",border:"1px dashed "+T.gold,whiteSpace:"nowrap"}} title={zones.map(z=>z.days+": "+z.penalty).join(" | ")}>
+                  <span style={{color:T.gold}}>⚠️ {daysLeft} ימים — מחוץ לטווחים שהוגדרו</span>
+                  {nxt && <div style={{color:T.muted,fontSize:9,marginTop:2}}>הבא: {nxt.z.penalty} (מ-{dd})</div>}
+                </div>;
+              }
               const {dateStr,zoneColor} = calcDates(cur, zones);
               return <div style={{fontSize:10,padding:"4px 8px",borderRadius:6,background:zoneColor+"20",border:"1px solid "+zoneColor,whiteSpace:"nowrap"}}>
                 <span style={{color:zoneColor,fontWeight:700}}>{cur.penalty}</span>
