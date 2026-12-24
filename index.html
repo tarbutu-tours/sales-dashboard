@@ -1189,27 +1189,42 @@ function CommitmentsTab({products, codeMap}) {
             const daysLeft = diffDays(t.departureDate);
             const freeColor = t.freeRooms === 0 ? T.teal : t.freeRooms <= 3 ? T.gold : T.muted;
 
-            const calcDates = (z) => {
+            const zoneBounds = (z, zones) => {
+              const txt = String(z.days||"");
+              const nums = (txt.match(/\d+/g)||[]).map(Number);
+              if(!nums.length) return null;
+              if(nums.length >= 2) return {lo:Math.min(nums[0],nums[1]), hi:Math.max(nums[0],nums[1])};
+              const n = nums[0];
+              if(/\+|מעל|ויותר|יותר|לפחות|>/.test(txt)) return {lo:n, hi:Infinity};
+              if(/ומטה|פחות|עד|ואילך|מטה|</.test(txt)) return {lo:0, hi:n};
+              const allMax = Math.max(0, ...zones.map(x=>Math.max(0, ...((String(x.days||"").match(/\d+/g)||[]).map(Number)))));
+              return (zones.length > 1 && n >= allMax) ? {lo:n, hi:Infinity} : {lo:0, hi:n};
+            };
+            const calcDates = (z, zones) => {
+              const b = zoneBounds(z, zones||[z]);
+              if(!b) return {dateStr:"", inZone:false, zoneColor:T.muted};
               const depDate = new Date(t.departureDate);
-              const nums = z.days.match(/\d+/g);
-              let dateStr = ""; let inZone = false;
-              if(nums && nums.length >= 2){
-                const d1 = new Date(depDate); d1.setDate(d1.getDate() - parseInt(nums[0]));
-                const d2 = new Date(depDate); d2.setDate(d2.getDate() - parseInt(nums[1]));
-                dateStr = d2.toLocaleDateString("he-IL",{day:"2-digit",month:"2-digit"})+" — "+d1.toLocaleDateString("he-IL",{day:"2-digit",month:"2-digit"});
-                inZone = daysLeft <= parseInt(nums[0]) && daysLeft >= parseInt(nums[1]);
-              } else if(nums && nums.length === 1){
-                const d1 = new Date(depDate); d1.setDate(d1.getDate() - parseInt(nums[0]));
-                if(z.days.includes("+")||z.days.includes("מעל")){
-                  dateStr = "עד "+d1.toLocaleDateString("he-IL",{day:"2-digit",month:"2-digit"});
-                  inZone = daysLeft >= parseInt(nums[0]);
-                } else {
-                  dateStr = d1.toLocaleDateString("he-IL",{day:"2-digit",month:"2-digit"})+" ואילך";
-                  inZone = daysLeft <= parseInt(nums[0]);
-                }
-              }
-              const zoneColor = inZone ? (z.penalty.includes("100")?"#B71C1C":z.penalty.includes("70")?T.red:z.penalty.includes("50")?"#F06292":z.penalty.includes("15")?T.gold:T.teal) : T.muted;
+              const dm = (days) => { const d = new Date(depDate); d.setDate(d.getDate() - days); return d.toLocaleDateString("he-IL",{day:"2-digit",month:"2-digit"}); };
+              let dateStr = "";
+              if(b.hi === Infinity) dateStr = "עד "+dm(b.lo);
+              else if(b.lo === 0) dateStr = dm(b.hi)+" ואילך";
+              else dateStr = dm(b.hi)+" — "+dm(b.lo);
+              const inZone = daysLeft >= b.lo && daysLeft <= b.hi;
+              const p = String(z.penalty||"");
+              const zoneColor = inZone ? (/ללא|חינם|0%/.test(p)?T.teal:p.includes("100")?"#B71C1C":p.includes("70")?T.red:p.includes("50")?"#F06292":p.includes("15")?T.gold:T.teal) : T.muted;
               return {dateStr, inZone, zoneColor};
+            };
+            const zoneCell = (company) => {
+              if(!company) return <span style={{fontSize:10,color:T.muted}}>–</span>;
+              const zones = company.cancellation||[];
+              if(!zones.length) return <span style={{fontSize:10,color:T.gold}} title="לא הוגדרו דמי ביטול לחברה זו">⚠️ אין נתוני ביטול</span>;
+              const cur = zones.find(z => calcDates(z, zones).inZone);
+              if(!cur) return <span style={{fontSize:10,color:T.gold}} title={zones.map(z=>z.days+": "+z.penalty).join(" | ")}>⚠️ אין טווח מתאים ({daysLeft} ימים)</span>;
+              const {dateStr,zoneColor} = calcDates(cur, zones);
+              return <div style={{fontSize:10,padding:"4px 8px",borderRadius:6,background:zoneColor+"20",border:"1px solid "+zoneColor,whiteSpace:"nowrap"}}>
+                <span style={{color:zoneColor,fontWeight:700}}>{cur.penalty}</span>
+                {dateStr && <div style={{color:T.muted,fontSize:9,marginTop:2}}>{dateStr}</div>}
+              </div>;
             };
 
             return <tr key={t.key} style={{borderBottom:"1px solid "+T.border,verticalAlign:"top"}}>
@@ -1232,20 +1247,7 @@ function CommitmentsTab({products, codeMap}) {
                 </select>
               </td>
               <td style={{padding:"8px"}}>
-                {selectedCruise ? (() => {
-                  const currentZone = (selectedCruise.cancellation||[]).find(z => {
-                    const {inZone} = calcDates(z);
-                    return inZone;
-                  });
-                  if(currentZone){
-                    const {dateStr,zoneColor} = calcDates(currentZone);
-                    return <div style={{fontSize:10,padding:"4px 8px",borderRadius:6,background:zoneColor+"20",border:"1px solid "+zoneColor,whiteSpace:"nowrap"}}>
-                      <span style={{color:zoneColor,fontWeight:700}}>{currentZone.penalty}</span>
-                      {dateStr && <div style={{color:T.muted,fontSize:9,marginTop:2}}>{dateStr}</div>}
-                    </div>;
-                  }
-                  return <span style={{fontSize:10,color:T.muted}}>–</span>;
-                })() : <span style={{fontSize:10,color:T.muted}}>–</span>}
+                {zoneCell(selectedCruise)}
               </td>
               <td style={{padding:"8px"}}>
                 <select value={sel.airline||""} onChange={e=>updateSelection(t.key,"airline",e.target.value)}
@@ -1255,20 +1257,7 @@ function CommitmentsTab({products, codeMap}) {
                 </select>
               </td>
               <td style={{padding:"8px"}}>
-                {selectedAirline ? (() => {
-                  const currentZone = (selectedAirline.cancellation||[]).find(z => {
-                    const {inZone} = calcDates(z);
-                    return inZone;
-                  });
-                  if(currentZone){
-                    const {dateStr,zoneColor} = calcDates(currentZone);
-                    return <div style={{fontSize:10,padding:"4px 8px",borderRadius:6,background:zoneColor+"20",border:"1px solid "+zoneColor,whiteSpace:"nowrap"}}>
-                      <span style={{color:zoneColor,fontWeight:700}}>{currentZone.penalty}</span>
-                      {dateStr && <div style={{color:T.muted,fontSize:9,marginTop:2}}>{dateStr}</div>}
-                    </div>;
-                  }
-                  return <span style={{fontSize:10,color:T.muted}}>–</span>;
-                })() : <span style={{fontSize:10,color:T.muted}}>–</span>}
+                {zoneCell(selectedAirline)}
               </td>
             </tr>;
           })}
