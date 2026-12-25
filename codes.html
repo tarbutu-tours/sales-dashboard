@@ -115,13 +115,22 @@ const DEFAULT_CODES = [
 
 let codes=[];
 
+const KV_URL="https://script.google.com/macros/s/AKfycbxxs2zysopvrG_0oQ5AI6ofoInawziuWpLUQfZ4fn1KpKXw_AVX5w20AQ4OckICCIoBFw/exec";
+function kvPush(key,value){try{fetch(KV_URL,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({action:"kv_set",key:key,value:value})}).catch(function(){});}catch(e){}}
 function load(){
   const s=localStorage.getItem("cruise_codes");
   codes=s?JSON.parse(s):DEFAULT_CODES.map(c=>({...c}));
   renderTable();
+  if(s){ kvPush("cruise_codes", s); }
+  else {
+    fetch(KV_URL+"?sheet=kv_store").then(function(r){return r.json();}).then(function(rows){
+      var row=(Array.isArray(rows)?rows:[]).filter(function(x){return x.key==="cruise_codes";})[0];
+      if(row){ try{ codes=JSON.parse(row.value); localStorage.setItem("cruise_codes",row.value); renderTable(); }catch(e){} }
+    }).catch(function(){});
+  }
 }
 
-function save(){localStorage.setItem("cruise_codes",JSON.stringify(codes));}
+function save(){var v=JSON.stringify(codes);localStorage.setItem("cruise_codes",v);kvPush("cruise_codes",v);}
 
 function renderTable(){
   const q=document.getElementById("searchBox").value.toLowerCase();

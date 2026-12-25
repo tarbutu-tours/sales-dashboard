@@ -1617,6 +1617,7 @@ function App() {
     try{
       const s=localStorage.getItem("cruise_codes");
       if(s){const arr=JSON.parse(s);const m={};arr.forEach(c=>{m[c.code]=c.name;});setCodeMap(m);}
+      else { fetch(WEBAPP_URL+"?sheet=kv_store").then(r=>r.json()).then(rows=>{ const row=(Array.isArray(rows)?rows:[]).find(x=>x.key==="cruise_codes"); if(row){ const arr=JSON.parse(row.value); const m={}; arr.forEach(c=>{m[c.code]=c.name;}); setCodeMap(m); } }).catch(()=>{}); }
     }catch(e){}
   },[]);
 
